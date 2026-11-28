@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "subscription_tracker",
+  "project_id": "c6f14b49-ced8-4b2d-8b02-72f9638b55f6"
+}
