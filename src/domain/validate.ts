@@ -87,8 +87,9 @@ export function parseSubscriptionForm(
     errors.reminderDays = reminder.error;
   }
 
-  const statusRaw = (form.status ?? '').trim();
-  if (statusRaw !== '' && !(STATUSES as readonly string[]).includes(statusRaw)) {
+  const statusInput = form.status;
+  const status = statusInput === undefined ? undefined : statusInput.trim();
+  if (status !== undefined && !(STATUSES as readonly string[]).includes(status)) {
     errors.status = 'Choose a valid status';
   }
 
@@ -108,7 +109,7 @@ export function parseSubscriptionForm(
     reminderDays: reminder.value,
     category: category === '' ? null : category,
     notes: notes === '' ? null : notes,
-    ...(statusRaw === '' ? {} : { status: statusRaw as Status }),
+    ...(status === undefined ? {} : { status: status as Status }),
   };
 
   return { ok: true, value };

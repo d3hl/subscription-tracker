@@ -60,6 +60,46 @@ describe('parseSubscriptionForm', () => {
     }
   });
 
+  it('omits status from the value when it is not supplied', () => {
+    const result = parseSubscriptionForm(baseForm, defaults);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value).not.toHaveProperty('status');
+    }
+  });
+
+  it('accepts each valid supplied status and trims it', () => {
+    const cases: ReadonlyArray<readonly [string, string]> = [
+      ['active', 'active'],
+      ['cancelled', 'cancelled'],
+      ['expired', 'expired'],
+      [' cancelled ', 'cancelled'],
+    ];
+    for (const [input, expected] of cases) {
+      const result = parseSubscriptionForm(
+        { ...baseForm, status: input },
+        defaults,
+      );
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.value.status).toBe(expected);
+      }
+    }
+  });
+
+  it('rejects a supplied blank or unknown status', () => {
+    for (const status of ['', '   ', 'paused']) {
+      const result = parseSubscriptionForm(
+        { ...baseForm, status },
+        defaults,
+      );
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.errors).toHaveProperty('status');
+      }
+    }
+  });
+
   it('rejects an empty or blank name', () => {
     expect(errorsFor({ name: '' })).toHaveProperty('name');
     expect(errorsFor({ name: '   ' })).toHaveProperty('name');
