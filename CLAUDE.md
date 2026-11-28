@@ -1,6 +1,10 @@
 # Project Instructions for AI Agents
 
-This file provides instructions and context for AI coding agents working on this project.
+Shared project guidance (design and plan to read first, Contract Master scope,
+commands, safety rules, test-first workflow, agent roles) lives in AGENTS.md and
+is imported here so it stays the single source of truth:
+
+@AGENTS.md
 
 <!-- BEGIN BEADS INTEGRATION v:1 profile:minimal hash:1105d646 -->
 ## Beads Issue Tracker
@@ -57,21 +61,25 @@ This protocol applies when ending a Beads implementation workflow. It is subordi
 - If a required sync or push is blocked, stop and report the exact command and error.
 <!-- END BEADS INTEGRATION -->
 
-
 ## Build & Test
 
-_Add your build and test commands here_
-
-```bash
-# Example:
-# npm install
-# npm test
-```
+Commands are defined in AGENTS.md (`npm ci`, `npm test`, `npx tsc --noEmit`,
+`npm run build`). Run `npm run dev` to start the app locally with tsx.
 
 ## Architecture Overview
 
-_Add a brief overview of your project architecture_
+`subtrack` is a local TypeScript/Node 22 app: a Hono web dashboard plus a
+background reminder service, sharing one SQLite database.
+
+- `src/domain/`: pure logic: types, validation, money, dates, reminder planning.
+- `src/db/`: better-sqlite3 open, migrations and repository.
+- `src/service/`: hourly scheduler, reminder runner (quiet hours 09:00–21:00,
+  retry on failure), `notify-send` notifier.
+- `src/web/`: Hono app and server-rendered TSX views, served on `127.0.0.1:4317`.
+- `src/main.ts`: entry point; `src/install-service.ts` writes the systemd user unit.
+- `tests/` mirrors `src/` (Vitest).
 
 ## Conventions & Patterns
 
-_Add your project-specific conventions here_
+- Keep `src/domain/` free of I/O; wire side effects in `src/main.ts`.
+- Configuration comes from `SUBTRACK_PORT` and `SUBTRACK_DB` (see README.md).
