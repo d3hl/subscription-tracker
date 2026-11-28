@@ -101,9 +101,14 @@ and `docs/superpowers/specs/2026-11-28-subscription-tracker-design.md` (v1).
 
 **Rules** (in `planActions`, today = `t`):
 - `trial`, `t ≤ nextDate`: v1 upcoming rule with the trial copy.
-- `trial`, `t > nextDate`, auto-renews: late trial notify for `nextDate` (if not sent), then
-  `activate` with the first date after `t` stepping from `nextDate` (v1 `< today` loop), then
-  an upcoming renewal notify for that date if inside the window (v1 active copy).
+- `trial`, `t > nextDate`, auto-renews: the v1 active auto-renew rule, unchanged in shape
+  (one late reminder for the most recent missed date, never one per cycle), except that
+  `activate` replaces `roll`. With k the smallest k ≥ 1 where
+  `advance(nextDate, cycle, k, anchorDay) ≥ t`: the most recent missed date is `nextDate`
+  when k = 1 (late **trial** copy) and `advance(…, k − 1, …)` when k > 1 (late v1 active
+  copy, "renewed on …"); notify it if not sent; then `activate` with
+  `advance(…, k, …)`; then an upcoming renewal notify for that date if inside the window
+  (v1 active copy).
 - `trial`, `t > nextDate`, no auto-renew: late trial notify (if not sent), then `expire`.
 - `paused`, no `resumeDate`: `[]`.
 - `paused`, `t < resumeDate`: upcoming resume notify keyed by `resumeDate` when inside
@@ -121,6 +126,9 @@ and `docs/superpowers/specs/2026-11-28-subscription-tracker-design.md` (v1).
   // trial_upcoming_no_renew: same, autoRenews false → body 'trial ends in 3 days (8 Dec), no charge after'
   // trial_converts: trial, autoRenews, nextDate 2026-12-08, today 2026-12-09
   //   → [notify late 'trial ended on 8 Dec (reminder missed while offline)', activate 2027-01-08]
+  // trial_converts_after_missed_cycles: trial, autoRenews, monthly, nextDate 2026-12-08, today 2027-02-09
+  //   → [notify 2027-02-08 late 'renewed on 8 Feb (reminder missed while offline)', activate 2027-03-08]
+  //   (exactly these two actions; same shape as v1 active with roll → activate)
   // trial_expires: same with autoRenews false → [late notify, expire]
   // paused_no_resume: paused, resumeDate null, nextDate 2026-01-01, today 2026-12-01 → []
   // paused_resume_reminder: paused, nextDate 2026-10-05, resumeDate 2027-01-12, today 2027-01-09
@@ -233,9 +241,9 @@ and `docs/superpowers/specs/2026-11-28-subscription-tracker-design.md` (v1).
 - [ ] **Step 6: Update `README.md`:** a "Run on a server" section (install, edit
   `~/.config/subtrack/env`, set `TZ`, enable linger, restart), "Email reminders" (variables,
   that reminders are recorded only after the mail server accepts them, quiet hours use the
-  server's `TZ`), and "Behind Cloudflare" (run `cloudflared` on the same server with the
-  service `http://127.0.0.1:4317`; keep `SUBTRACK_HOST` at `127.0.0.1`; recommended: put
-  Cloudflare Access in front).
+  server's `TZ`). The server section says plainly: the app has no login yet, so keep it on
+  `127.0.0.1` and do not expose it through a tunnel or any other route. No Cloudflare
+  instructions in this task.
 - [ ] **Step 7: Commit:** `git add -A && git commit -m "feat: email reminders and server configuration"`
 
 ---
@@ -313,7 +321,11 @@ and `docs/superpowers/specs/2026-11-28-subscription-tracker-design.md` (v1).
 - [ ] **Step 7: Implement** `src/cli/set-password.ts` (`subtrack set-password`: reads the
   password twice from the TTY without echo, rejects mismatches and anything shorter than
   `MIN_PASSWORD_LENGTH`, calls `setPassword`, prints `Password set. All sessions signed
-  out.`) and wire it in `main.ts`. `README.md`: set the password before first start.
+  out.`) and wire it in `main.ts`. `README.md`: set the password before first start, and
+  add "Behind Cloudflare" (run `cloudflared` on the same server with the service
+  `http://127.0.0.1:4317`; keep `SUBTRACK_HOST` at `127.0.0.1`; set `SUBTRACK_PUBLIC_URL`
+  to the Cloudflare hostname; recommended: put Cloudflare Access in front). Exposure is
+  documented only here, after login exists.
 - [ ] **Step 8: Run `npm test && npx tsc --noEmit`.** Expected: all pass.
 - [ ] **Step 9: Commit:** `git add -A && git commit -m "feat: single-user login with sessions"`
 
