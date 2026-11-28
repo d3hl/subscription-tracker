@@ -358,7 +358,9 @@ Layout, copy and badges are exactly as in the v2 spec, section 4 ("Look and dash
 
 - [ ] **Step 1: Write failing tests.** `money`: `yearlyCents(9999,'yearly') === 9999`,
   `yearlyCents(1000,'weekly') === 52000`. `summary` (today 2026-11-29, `S$`): a fixture
-  matching the mock-up's nine rows gives `monthlyTotalCents` 8715, `activeCount` 7,
+  matching the mock-up's nine rows (reminder window 7 days; Microsoft 365 S$139.00/yr,
+  Disney+ S$139.98/yr, Google One S$35.97/qtr paused, YouTube S$15.98 cancelled) gives
+  `monthlyTotalCents` 8715, `activeCount` 7,
   `trialCount` 1, `due7` `{ totalCents: 3594, count: 3 }`, stopped 1 paused + 1 cancelled;
   a non-renewing trial ending in 3 days is in `upcoming` with `bills: false` and not in
   `due7`; six categories → five entries, the last `Other` with colour 4.
