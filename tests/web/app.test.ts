@@ -106,6 +106,31 @@ describe('web app', () => {
     expect(repo.get(1)?.nextDate).toBe('2026-12-20');
   });
 
+  it('edit_invalid_keeps_unchecked: an invalid edit re-renders only the submitted checkbox', async () => {
+    const created = await post('/new', VALID_FIELDS);
+    expect(created.status).toBe(302);
+    expect(repo.get(1)?.autoRenews).toBe(true);
+
+    const unchecked: Record<string, string> = {
+      name: 'Streamly',
+      price: '15.99',
+      cycle: 'monthly',
+      nextDate: '2026-12-10',
+      reminderDays: '3',
+    };
+
+    const invalid = await post('/1/edit', { ...unchecked, price: '0' });
+    expect(invalid.status).toBe(400);
+    const body = await html(invalid);
+    const checkbox = /<input[^>]*name="autoRenews"[^>]*>/.exec(body);
+    expect(checkbox).not.toBeNull();
+    expect(checkbox?.[0]).not.toContain('checked');
+
+    const valid = await post('/1/edit', unchecked);
+    expect(valid.status).toBe(302);
+    expect(repo.get(1)?.autoRenews).toBe(false);
+  });
+
   it('edit_unknown: unknown ids return 404 for GET and POST', async () => {
     expect((await app.request('/999/edit')).status).toBe(404);
     expect((await post('/999/edit', VALID_FIELDS)).status).toBe(404);

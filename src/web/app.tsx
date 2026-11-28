@@ -131,7 +131,11 @@ export function createApp(deps: { repo: Repo; now: () => Date }): Hono {
     const result = parseSubscriptionForm(form, settings);
 
     if (!result.ok) {
-      const values = { ...valuesFromSubscription(sub), ...form };
+      const values = {
+        ...valuesFromSubscription(sub),
+        ...form,
+        autoRenews: form.autoRenews === 'on' ? 'on' : '',
+      };
       return c.html(
         <Layout title={`Edit ${sub.name}`}>
           <SubscriptionForm
