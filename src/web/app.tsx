@@ -3,6 +3,7 @@ import type { Context } from 'hono';
 
 import type { Repo } from '../db/repo.js';
 import { todayLocal } from '../domain/dates.js';
+import { resumedNextDate } from '../domain/plan.js';
 import type { Settings, Subscription } from '../domain/types.js';
 import { parseSubscriptionForm } from '../domain/validate.js';
 import { summarize } from './summary.js';
@@ -28,6 +29,8 @@ function newFormValues(settings: Settings): FormValues {
     autoRenews: 'on',
     category: '',
     notes: '',
+    status: 'active',
+    resumeDate: '',
   };
 }
 
@@ -86,7 +89,7 @@ export function createApp(deps: { repo: Repo; now: () => Date }): Hono {
   app.post('/new', async (c) => {
     const settings = repo.getSettings();
     const form = await readForm(c);
-    const result = parseSubscriptionForm(form, settings);
+    const result = parseSubscriptionForm(form, settings, today());
 
     if (!result.ok) {
       return c.html(
@@ -128,7 +131,7 @@ export function createApp(deps: { repo: Repo; now: () => Date }): Hono {
 
     const settings = repo.getSettings();
     const form = await readForm(c);
-    const result = parseSubscriptionForm(form, settings);
+    const result = parseSubscriptionForm(form, settings, today());
 
     if (!result.ok) {
       const values = {
@@ -150,7 +153,50 @@ export function createApp(deps: { repo: Repo; now: () => Date }): Hono {
       );
     }
 
-    repo.update(sub.id, result.value);
+    const updated = repo.update(sub.id, result.value);
+    if (
+      sub.status === 'paused' &&
+      result.value.status === 'active' &&
+      result.value.nextDate === sub.nextDate
+    ) {
+      const nextDate = resumedNextDate(updated, today());
+      if (nextDate === null) {
+        repo.setStatus(sub.id, 'expired');
+      } else {
+        repo.activate(sub.id, nextDate);
+      }
+    }
+    return c.redirect('/', 302);
+  });
+
+  app.post('/:id/pause', (c) => {
+    const sub = findSubscription(c.req.param('id'));
+    if (sub === undefined) {
+      return c.notFound();
+    }
+    if (sub.status !== 'active' && sub.status !== 'trial') {
+      return c.text('Only active or trial subscriptions can be paused', 409);
+    }
+
+    repo.pause(sub.id, null);
+    return c.redirect('/', 302);
+  });
+
+  app.post('/:id/resume', (c) => {
+    const sub = findSubscription(c.req.param('id'));
+    if (sub === undefined) {
+      return c.notFound();
+    }
+    if (sub.status !== 'paused') {
+      return c.text('Only paused subscriptions can be resumed', 409);
+    }
+
+    const nextDate = resumedNextDate(sub, today());
+    if (nextDate === null) {
+      repo.setStatus(sub.id, 'expired');
+    } else {
+      repo.activate(sub.id, nextDate);
+    }
     return c.redirect('/', 302);
   });
 

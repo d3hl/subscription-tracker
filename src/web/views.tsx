@@ -3,27 +3,13 @@ import type { FC, PropsWithChildren } from 'hono/jsx';
 
 import { daysBetween, formatShort } from '../domain/dates.js';
 import { formatMoney, monthlyCents } from '../domain/money.js';
-import type {
-  Cycle,
-  Settings,
-  Status,
-  Subscription,
-} from '../domain/types.js';
-import { CYCLES } from '../domain/types.js';
+import type { Settings, Subscription } from '../domain/types.js';
+import { CYCLE_SUFFIX, CYCLES, STATUSES } from '../domain/types.js';
 import { css } from './style.css.js';
 import type { Summary } from './summary.js';
 
 export type FormValues = Record<string, string>;
 export type FormErrors = Record<string, string>;
-
-const STATUSES: readonly Status[] = ['active', 'cancelled', 'expired'];
-
-const CYCLE_SUFFIX: Record<Cycle, string> = {
-  weekly: 'wk',
-  monthly: 'mo',
-  quarterly: 'qtr',
-  yearly: 'yr',
-};
 
 export const Layout: FC<PropsWithChildren<{ title: string }>> = ({
   title,
@@ -226,6 +212,18 @@ export const SubscriptionForm: FC<SubscriptionFormProps> = ({
         </label>
 
         <label>
+          Resume on
+          <input
+            type="date"
+            name="resumeDate"
+            value={values.resumeDate ?? ''}
+          />
+          {errors.resumeDate ? (
+            <span class="error">{errors.resumeDate}</span>
+          ) : null}
+        </label>
+
+        <label>
           Reminder days
           <input
             type="number"
@@ -263,21 +261,19 @@ export const SubscriptionForm: FC<SubscriptionFormProps> = ({
           </textarea>
         </label>
 
-        {mode === 'edit' ? (
-          <label>
-            Status
-            <select name="status">
-              {STATUSES.map((status) => (
-                <option value={status} selected={values.status === status}>
-                  {status}
-                </option>
-              ))}
-            </select>
-            {errors.status ? (
-              <span class="error">{errors.status}</span>
-            ) : null}
-          </label>
-        ) : null}
+        <label>
+          Status
+          <select name="status">
+            {STATUSES.map((status) => (
+              <option value={status} selected={values.status === status}>
+                {status}
+              </option>
+            ))}
+          </select>
+          {errors.status ? (
+            <span class="error">{errors.status}</span>
+          ) : null}
+        </label>
 
         <div class="actions">
           <button type="submit">
@@ -289,6 +285,16 @@ export const SubscriptionForm: FC<SubscriptionFormProps> = ({
 
       {mode === 'edit' && id !== undefined ? (
         <div class="actions">
+          {values.status === 'active' || values.status === 'trial' ? (
+            <form method="post" action={`/${id}/pause`}>
+              <button type="submit">Pause</button>
+            </form>
+          ) : null}
+          {values.status === 'paused' ? (
+            <form method="post" action={`/${id}/resume`}>
+              <button type="submit">Resume</button>
+            </form>
+          ) : null}
           <form method="post" action={`/${id}/cancel`}>
             <button type="submit">Cancel subscription</button>
           </form>
@@ -361,5 +367,6 @@ export function valuesFromSubscription(sub: Subscription): FormValues {
     category: sub.category ?? '',
     notes: sub.notes ?? '',
     status: sub.status,
+    resumeDate: sub.resumeDate ?? '',
   };
 }

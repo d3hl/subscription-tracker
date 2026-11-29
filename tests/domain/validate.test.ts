@@ -7,6 +7,7 @@ import {
 } from '../../src/domain/validate.js';
 
 const defaults: Settings = { currencySymbol: '$', defaultReminderDays: 3 };
+const TODAY = '2026-12-01';
 
 const baseForm: Record<string, string> = {
   name: 'Streamly',
@@ -18,7 +19,7 @@ const baseForm: Record<string, string> = {
 function errorsFor(
   overrides: Record<string, string>,
 ): Record<string, string> {
-  const result = parseSubscriptionForm({ ...baseForm, ...overrides }, defaults);
+  const result = parseSubscriptionForm({ ...baseForm, ...overrides }, defaults, TODAY);
   if (result.ok) {
     throw new Error('expected the form to be invalid');
   }
@@ -44,7 +45,7 @@ describe('parsePriceCents', () => {
 
 describe('parseSubscriptionForm', () => {
   it('accepts the base form and produces a SubscriptionInput without status', () => {
-    const result = parseSubscriptionForm(baseForm, defaults);
+    const result = parseSubscriptionForm(baseForm, defaults, TODAY);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.value).toEqual({
@@ -56,12 +57,13 @@ describe('parseSubscriptionForm', () => {
         reminderDays: 3,
         category: null,
         notes: null,
+        resumeDate: null,
       });
     }
   });
 
   it('omits status from the value when it is not supplied', () => {
-    const result = parseSubscriptionForm(baseForm, defaults);
+    const result = parseSubscriptionForm(baseForm, defaults, TODAY);
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.value).not.toHaveProperty('status');
@@ -71,6 +73,8 @@ describe('parseSubscriptionForm', () => {
   it('accepts each valid supplied status and trims it', () => {
     const cases: ReadonlyArray<readonly [string, string]> = [
       ['active', 'active'],
+      ['trial', 'trial'],
+      ['paused', 'paused'],
       ['cancelled', 'cancelled'],
       ['expired', 'expired'],
       [' cancelled ', 'cancelled'],
@@ -79,6 +83,7 @@ describe('parseSubscriptionForm', () => {
       const result = parseSubscriptionForm(
         { ...baseForm, status: input },
         defaults,
+        TODAY,
       );
       expect(result.ok).toBe(true);
       if (result.ok) {
@@ -88,15 +93,76 @@ describe('parseSubscriptionForm', () => {
   });
 
   it('rejects a supplied blank or unknown status', () => {
-    for (const status of ['', '   ', 'paused']) {
+    for (const status of ['', '   ', 'frozen']) {
       const result = parseSubscriptionForm(
         { ...baseForm, status },
         defaults,
+        TODAY,
       );
       expect(result.ok).toBe(false);
       if (!result.ok) {
         expect(result.errors).toHaveProperty('status');
       }
+    }
+  });
+
+  it('rejects a resume date before today', () => {
+    const result = parseSubscriptionForm(
+      { ...baseForm, status: 'paused', resumeDate: '2026-11-30' },
+      defaults,
+      TODAY,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.resumeDate).toBe('Pick today or a later date');
+    }
+  });
+
+  it('accepts a resume date equal to today when paused', () => {
+    const result = parseSubscriptionForm(
+      { ...baseForm, status: 'paused', resumeDate: TODAY },
+      defaults,
+      TODAY,
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.resumeDate).toBe(TODAY);
+    }
+  });
+
+  it('saves resumeDate as null for any status other than paused', () => {
+    const result = parseSubscriptionForm(
+      { ...baseForm, status: 'active', resumeDate: '2027-01-12' },
+      defaults,
+      TODAY,
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.resumeDate).toBeNull();
+    }
+  });
+
+  it('saves an empty paused resume date as null', () => {
+    const result = parseSubscriptionForm(
+      { ...baseForm, status: 'paused', resumeDate: '   ' },
+      defaults,
+      TODAY,
+    );
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.resumeDate).toBeNull();
+    }
+  });
+
+  it('rejects an invalid paused resume date with the date wording', () => {
+    const result = parseSubscriptionForm(
+      { ...baseForm, status: 'paused', resumeDate: '2027-02-30' },
+      defaults,
+      TODAY,
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors.resumeDate).toBe('Enter a real date as YYYY-MM-DD');
     }
   });
 
@@ -121,7 +187,7 @@ describe('parseSubscriptionForm', () => {
 
   it('falls back to the default reminder days when absent or empty', () => {
     for (const form of [baseForm, { ...baseForm, reminderDays: '' }]) {
-      const result = parseSubscriptionForm(form, defaults);
+      const result = parseSubscriptionForm(form, defaults, TODAY);
       expect(result.ok).toBe(true);
       if (result.ok) {
         expect(result.value.reminderDays).toBe(3);
@@ -133,6 +199,7 @@ describe('parseSubscriptionForm', () => {
     const zero = parseSubscriptionForm(
       { ...baseForm, reminderDays: '0' },
       defaults,
+      TODAY,
     );
     expect(zero.ok).toBe(true);
     if (zero.ok) {
@@ -142,6 +209,7 @@ describe('parseSubscriptionForm', () => {
     const max = parseSubscriptionForm(
       { ...baseForm, reminderDays: '365' },
       defaults,
+      TODAY,
     );
     expect(max.ok).toBe(true);
     if (max.ok) {
@@ -152,7 +220,7 @@ describe('parseSubscriptionForm', () => {
   });
 
   it('treats the autoRenews checkbox as false when absent and true when "on"', () => {
-    const off = parseSubscriptionForm(baseForm, defaults);
+    const off = parseSubscriptionForm(baseForm, defaults, TODAY);
     expect(off.ok).toBe(true);
     if (off.ok) {
       expect(off.value.autoRenews).toBe(false);
@@ -161,6 +229,7 @@ describe('parseSubscriptionForm', () => {
     const on = parseSubscriptionForm(
       { ...baseForm, autoRenews: 'on' },
       defaults,
+      TODAY,
     );
     expect(on.ok).toBe(true);
     if (on.ok) {
@@ -172,6 +241,7 @@ describe('parseSubscriptionForm', () => {
     const trimmed = parseSubscriptionForm(
       { ...baseForm, category: '  Streaming ', notes: '  shared plan  ' },
       defaults,
+      TODAY,
     );
     expect(trimmed.ok).toBe(true);
     if (trimmed.ok) {
@@ -182,6 +252,7 @@ describe('parseSubscriptionForm', () => {
     const empty = parseSubscriptionForm(
       { ...baseForm, category: '', notes: '   ' },
       defaults,
+      TODAY,
     );
     expect(empty.ok).toBe(true);
     if (empty.ok) {

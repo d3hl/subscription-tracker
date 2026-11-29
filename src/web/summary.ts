@@ -12,7 +12,9 @@ const UPCOMING_DAYS = 30;
 const UNCATEGORISED = 'Uncategorised';
 
 export function summarize(subs: Subscription[], today: string): Summary {
-  const active = subs.filter((sub) => sub.status === 'active');
+  const active = subs.filter(
+    (sub) => sub.status === 'active' || sub.status === 'trial',
+  );
 
   const monthlyTotalCents = active.reduce(
     (total, sub) => total + monthlyCents(sub.priceCents, sub.cycle),

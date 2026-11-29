@@ -9,8 +9,8 @@ import type {
 
 export type SubscriptionInput = Omit<
   Subscription,
-  'id' | 'createdAt' | 'updatedAt' | 'anchorDay' | 'status'
-> & { status?: Status };
+  'id' | 'createdAt' | 'updatedAt' | 'anchorDay' | 'status' | 'resumeDate'
+> & { status?: Status; resumeDate?: string | null };
 
 export interface Repo {
   list(): Subscription[];
@@ -20,6 +20,8 @@ export interface Repo {
   remove(id: number): void;
   setStatus(id: number, status: Status): void;
   setNextDate(id: number, nextDate: string): void;
+  activate(id: number, nextDate: string): void;
+  pause(id: number, resumeDate: string | null): void;
   wasSent(subId: number, dueDate: string): boolean;
   recordSent(subId: number, dueDate: string, sentAt: string): boolean;
   getSettings(): Settings;
@@ -38,6 +40,7 @@ interface SubscriptionRow {
   category: string | null;
   notes: string | null;
   status: string;
+  resume_date: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -55,6 +58,7 @@ function toSubscription(row: SubscriptionRow): Subscription {
     category: row.category,
     notes: row.notes,
     status: row.status as Status,
+    resumeDate: row.resume_date,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -73,15 +77,15 @@ export function createRepo(db: Database.Database): Repo {
   const insert = db.prepare(`
     INSERT INTO subscriptions (
       name, price_cents, cycle, next_date, anchor_day, auto_renews,
-      reminder_days, category, notes, status, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      reminder_days, category, notes, status, resume_date, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const updateRow = db.prepare(`
     UPDATE subscriptions SET
       name = ?, price_cents = ?, cycle = ?, next_date = ?, anchor_day = ?,
       auto_renews = ?, reminder_days = ?, category = ?, notes = ?, status = ?,
-      updated_at = ?
+      resume_date = ?, updated_at = ?
     WHERE id = ?
   `);
 
@@ -101,6 +105,12 @@ export function createRepo(db: Database.Database): Repo {
   );
   const updateNextDate = db.prepare(
     'UPDATE subscriptions SET next_date = ?, updated_at = ? WHERE id = ?',
+  );
+  const updateActivate = db.prepare(
+    'UPDATE subscriptions SET status = ?, next_date = ?, resume_date = NULL, updated_at = ? WHERE id = ?',
+  );
+  const updatePause = db.prepare(
+    'UPDATE subscriptions SET status = ?, resume_date = ?, updated_at = ? WHERE id = ?',
   );
 
   const selectSent = db.prepare(
@@ -145,6 +155,7 @@ export function createRepo(db: Database.Database): Repo {
         input.category,
         input.notes,
         input.status ?? 'active',
+        input.resumeDate ?? null,
         now,
         now,
       );
@@ -173,6 +184,7 @@ export function createRepo(db: Database.Database): Repo {
         input.category,
         input.notes,
         input.status ?? existing.status,
+        input.resumeDate ?? null,
         new Date().toISOString(),
         id,
       );
@@ -189,6 +201,14 @@ export function createRepo(db: Database.Database): Repo {
 
     setNextDate(id: number, nextDate: string): void {
       updateNextDate.run(nextDate, new Date().toISOString(), id);
+    },
+
+    activate(id: number, nextDate: string): void {
+      updateActivate.run('active', nextDate, new Date().toISOString(), id);
+    },
+
+    pause(id: number, resumeDate: string | null): void {
+      updatePause.run('paused', resumeDate, new Date().toISOString(), id);
     },
 
     wasSent(subId: number, dueDate: string): boolean {

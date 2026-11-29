@@ -53,6 +53,8 @@ export function createChecker(deps: {
           sent += 1;
         } else if (action.kind === 'roll') {
           deps.repo.setNextDate(sub.id, action.nextDate);
+        } else if (action.kind === 'activate') {
+          deps.repo.activate(sub.id, action.nextDate);
         } else {
           deps.repo.setStatus(sub.id, 'expired');
         }

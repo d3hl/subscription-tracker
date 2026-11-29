@@ -18,6 +18,7 @@ function sub(overrides: Partial<Subscription> = {}): Subscription {
     category: 'Streaming',
     notes: null,
     status: 'active',
+    resumeDate: null,
     createdAt: '2026-11-01T10:00:00.000Z',
     updatedAt: '2026-11-01T10:00:00.000Z',
     ...overrides,
@@ -124,6 +125,40 @@ describe('summarize', () => {
       'Sooner A',
       'Sooner B',
       'Later',
+    ]);
+  });
+
+  it('counts trial in monthly totals and by category but not paused', () => {
+    const summary = summarize(
+      [
+        sub({
+          id: 1,
+          name: 'Active',
+          priceCents: 1599,
+          category: 'Streaming',
+        }),
+        sub({
+          id: 2,
+          name: 'Trial',
+          priceCents: 1298,
+          category: 'Streaming',
+          status: 'trial',
+        }),
+        sub({
+          id: 3,
+          name: 'Paused',
+          priceCents: 3597,
+          category: 'Streaming',
+          status: 'paused',
+          resumeDate: '2027-01-12',
+        }),
+      ],
+      TODAY,
+    );
+
+    expect(summary.monthlyTotalCents).toBe(2897);
+    expect(summary.byCategory).toEqual([
+      { category: 'Streaming', monthlyCents: 2897 },
     ]);
   });
 });
