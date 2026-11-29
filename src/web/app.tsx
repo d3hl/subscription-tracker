@@ -12,6 +12,7 @@ import { todayLocal } from '../domain/dates.js';
 import { resumedNextDate } from '../domain/plan.js';
 import type { Settings, Subscription } from '../domain/types.js';
 import { parseSubscriptionForm } from '../domain/validate.js';
+import { clientScript } from './client.js';
 import { summarize } from './summary.js';
 import {
   Dashboard,
@@ -94,6 +95,12 @@ export function createApp(deps: AppDeps): Hono {
     }
     return repo.get(Number(raw));
   }
+
+  app.get('/app.js', (c) =>
+    c.body(clientScript, 200, {
+      'Content-Type': 'text/javascript; charset=utf-8',
+    }),
+  );
 
   app.get('/login', (c) => c.html(<LoginPage />));
 
