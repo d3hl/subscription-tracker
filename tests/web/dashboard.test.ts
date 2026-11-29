@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm';
+
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -6,6 +8,7 @@ import { openDb } from '../../src/db/open.js';
 import { type Repo, createRepo } from '../../src/db/repo.js';
 import type { SubscriptionInput } from '../../src/db/repo.js';
 import { createApp } from '../../src/web/app.js';
+import { clientScript } from '../../src/web/client.js';
 
 const PUBLIC_URL = 'http://127.0.0.1:4317';
 const PASSWORD = 'test password 123';
@@ -30,21 +33,21 @@ function mockupRows(): SubscriptionInput[] {
       name: 'Netflix',
       priceCents: 1998,
       category: 'Streaming',
-      nextDate: '2026-11-30',
+      nextDate: '2026-12-01',
       reminderDays: 7,
     }),
     input({
       name: 'Spotify',
       priceCents: 998,
-      category: null,
-      nextDate: '2026-12-01',
+      category: 'Music',
+      nextDate: '2026-12-03',
       reminderDays: 7,
     }),
     input({
       name: 'iCloud+',
       priceCents: 598,
-      category: null,
-      nextDate: '2026-12-02',
+      category: 'Cloud',
+      nextDate: '2026-12-05',
       reminderDays: 7,
     }),
     input({
@@ -54,15 +57,6 @@ function mockupRows(): SubscriptionInput[] {
       nextDate: '2026-12-08',
       reminderDays: 7,
       status: 'trial',
-    }),
-    input({
-      name: 'YouTube Premium',
-      priceCents: 1598,
-      category: 'Entertainment',
-      nextDate: '2026-12-10',
-      reminderDays: 7,
-      autoRenews: false,
-      status: 'cancelled',
     }),
     input({
       name: 'The Straits Times',
@@ -84,20 +78,121 @@ function mockupRows(): SubscriptionInput[] {
       priceCents: 13900,
       cycle: 'yearly',
       category: 'Productivity',
-      nextDate: '2027-01-15',
+      nextDate: '2027-03-15',
       reminderDays: 7,
     }),
     input({
       name: 'Google One',
       priceCents: 3597,
       cycle: 'quarterly',
-      category: 'Productivity',
+      category: 'Cloud',
       nextDate: '2026-10-20',
       reminderDays: 7,
       status: 'paused',
       resumeDate: '2027-01-12',
     }),
+    input({
+      name: 'YouTube Premium',
+      priceCents: 1598,
+      category: 'Streaming',
+      nextDate: '2026-12-10',
+      reminderDays: 7,
+      autoRenews: false,
+      status: 'cancelled',
+    }),
   ];
+}
+
+interface FakeRow {
+  hidden: boolean;
+  classList: {
+    contains(name: string): boolean;
+    add(name: string): void;
+    remove(name: string): void;
+  };
+  getAttribute(name: string): string | null;
+}
+
+function fakeRow(
+  attrs: Record<string, string>,
+  inactive = false,
+): FakeRow {
+  const classes = new Set<string>(['row']);
+  if (inactive) {
+    classes.add('inactive');
+  }
+  return {
+    hidden: false,
+    classList: {
+      contains: (name) => classes.has(name),
+      add: (name) => {
+        classes.add(name);
+      },
+      remove: (name) => {
+        classes.delete(name);
+      },
+    },
+    getAttribute: (name) => attrs[name] ?? null,
+  };
+}
+
+function runClientScript(rows: FakeRow[]) {
+  const listeners: Record<string, () => void> = {};
+  const search = {
+    value: '',
+    addEventListener: (type: string, handler: () => void) => {
+      listeners[type] = handler;
+    },
+  };
+  const chip = { category: 'all' };
+  const activeChip = {
+    getAttribute: (name: string) =>
+      name === 'data-category' ? chip.category : null,
+  };
+  const list = {
+    children: rows,
+    appendChild: () => undefined,
+  };
+  const document = {
+    readyState: 'complete',
+    documentElement: {
+      getAttribute: () => null,
+      setAttribute: () => undefined,
+    },
+    querySelector: (selector: string) => {
+      if (selector === '[data-rows]') {
+        return list;
+      }
+      if (selector === '[data-control="search"]') {
+        return search;
+      }
+      if (selector === '.chip.active') {
+        return activeChip;
+      }
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  const store = new Map<string, string>();
+  const window = {
+    localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    },
+    matchMedia: () => ({ matches: false }),
+  };
+
+  runInNewContext(clientScript, { window, document });
+
+  return {
+    filter: () => {
+      listeners.input?.();
+    },
+    search,
+    chip,
+  };
 }
 
 function rowsOf(body: string): string[] {
@@ -280,6 +375,66 @@ describe('dashboard', () => {
       (row) => /data-name="([^"]*)"/.exec(row)?.[1] ?? '',
     );
     expect(names).toEqual(['Soon', 'Same A', 'Same B', 'Later', 'Stopped']);
+  });
+
+  it('search_category_attr: rows keep the original category for search while the chips group them', async () => {
+    for (const row of mockupRows()) {
+      repo.create(row);
+    }
+    repo.create(input({ name: 'Unfiled', category: null }));
+
+    const body = await (await get('/')).text();
+
+    const spotify = rowFor(body, 'Spotify');
+    expect(spotify).toContain('data-category="Other"');
+    expect(spotify).toContain('data-search-category="Music"');
+
+    const icloud = rowFor(body, 'iCloud+');
+    expect(icloud).toContain('data-category="Other"');
+    expect(icloud).toContain('data-search-category="Cloud"');
+
+    expect(rowFor(body, 'Netflix')).toContain('data-category="Streaming"');
+    expect(rowFor(body, 'Unfiled')).toContain('data-search-category=""');
+  });
+
+  it('search_script: searching the original category works and the Other chip still groups', () => {
+    const spotify = fakeRow({
+      'data-name': 'Spotify',
+      'data-status': 'active',
+      'data-category': 'Other',
+      'data-search-category': 'Music',
+    });
+    const icloud = fakeRow({
+      'data-name': 'iCloud+',
+      'data-status': 'active',
+      'data-category': 'Other',
+      'data-search-category': 'Cloud',
+    });
+    const netflix = fakeRow({
+      'data-name': 'Netflix',
+      'data-status': 'active',
+      'data-category': 'Streaming',
+      'data-search-category': 'Streaming',
+    });
+    const controls = runClientScript([netflix, spotify, icloud]);
+
+    controls.search.value = 'Music';
+    controls.filter();
+    expect(spotify.hidden).toBe(false);
+    expect(netflix.hidden).toBe(true);
+    expect(icloud.hidden).toBe(true);
+
+    controls.search.value = 'mUsIc';
+    controls.filter();
+    expect(spotify.hidden).toBe(false);
+    expect(netflix.hidden).toBe(true);
+
+    controls.search.value = '';
+    controls.chip.category = 'Other';
+    controls.filter();
+    expect(spotify.hidden).toBe(false);
+    expect(icloud.hidden).toBe(false);
+    expect(netflix.hidden).toBe(true);
   });
 
   it('app_js: the browser script is served to everyone and parses', async () => {

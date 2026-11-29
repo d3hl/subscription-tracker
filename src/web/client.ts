@@ -113,11 +113,13 @@ export const clientScript = `
 
     rows().forEach(function (row) {
       var name = nameOf(row);
-      var rowCategory = (row.getAttribute('data-category') || '').toLowerCase();
+      var searchCategory = (
+        row.getAttribute('data-search-category') || ''
+      ).toLowerCase();
       var matchesSearch =
         query === '' ||
         name.indexOf(query) !== -1 ||
-        rowCategory.indexOf(query) !== -1;
+        searchCategory.indexOf(query) !== -1;
       var matchesStatus =
         statusValue === 'all' ||
         row.getAttribute('data-status') === statusValue;

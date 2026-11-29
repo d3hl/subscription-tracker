@@ -276,6 +276,7 @@ export function Dashboard({
                     data-name={sub.name}
                     data-status={sub.status}
                     data-category={category}
+                    data-search-category={sub.category ?? ''}
                     data-next={sub.nextDate}
                     data-price={String(sub.priceCents)}
                     data-monthly={String(
