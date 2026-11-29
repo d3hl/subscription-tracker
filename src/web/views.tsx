@@ -1,5 +1,5 @@
 import { raw } from 'hono/html';
-import type { FC, PropsWithChildren } from 'hono/jsx';
+import type { Child, FC, PropsWithChildren } from 'hono/jsx';
 
 import { formatMoney } from '../domain/money.js';
 import type { Subscription } from '../domain/types.js';
@@ -50,27 +50,127 @@ export const Layout: FC<PropsWithChildren<{ title: string; loggedIn?: boolean }>
   </>
 );
 
+export interface PageHeaderProps {
+  title: string;
+  back?: boolean;
+}
+
+export const PageHeader: FC<PageHeaderProps> = ({ title, back = true }) => (
+  <header class="page-header">
+    <div class="page-heading">
+      <h1>{title}</h1>
+    </div>
+    <div class="header-actions">
+      <button
+        type="button"
+        class="theme-button"
+        data-control="theme"
+        data-theme-toggle
+        aria-label="Toggle colour theme"
+        hidden
+      >
+        {'\u25d0'}
+      </button>
+      {back ? (
+        <a class="secondary" href="/">
+          Back to dashboard
+        </a>
+      ) : null}
+    </div>
+  </header>
+);
+
+interface FieldProps extends PropsWithChildren {
+  name: string;
+  label: string;
+  error?: string;
+  hint?: string;
+  checkbox?: boolean;
+  resumeField?: boolean;
+}
+
+function describedBy(
+  name: string,
+  error?: string,
+  hint?: string,
+): string | undefined {
+  const ids: string[] = [];
+  if (hint !== undefined) {
+    ids.push(`${name}-hint`);
+  }
+  if (error !== undefined) {
+    ids.push(`${name}-error`);
+  }
+  return ids.length > 0 ? ids.join(' ') : undefined;
+}
+
+export const Field: FC<FieldProps> = ({
+  name,
+  label,
+  error,
+  hint,
+  checkbox = false,
+  resumeField = false,
+  children,
+}) => (
+  <div
+    class={checkbox ? 'field field-checkbox' : 'field'}
+    data-resume-field={resumeField ? 'true' : undefined}
+  >
+    {checkbox ? (
+      <label class="checkbox" for={name}>
+        {children}
+        {' '}
+        {label}
+      </label>
+    ) : (
+      <>
+        <label for={name}>{label}</label>
+        {children as Child}
+      </>
+    )}
+    {hint !== undefined ? (
+      <p class="field-hint" id={`${name}-hint`}>
+        {hint}
+      </p>
+    ) : null}
+    {error !== undefined ? (
+      <p class="field-error" id={`${name}-error`}>
+        <span class="field-error-icon" aria-hidden="true">
+          !
+        </span>{' '}
+        {error}
+      </p>
+    ) : null}
+  </div>
+);
+
 export interface LoginPageProps {
   error?: string;
 }
 
 export const LoginPage: FC<LoginPageProps> = ({ error }) => (
   <Layout title="Log in" loggedIn={false}>
-    <h1>Log in</h1>
-    <form method="post" action="/login">
-      <label>
-        Password
-        <input
-          type="password"
-          name="password"
-          autocomplete="current-password"
-        />
-      </label>
-      {error ? <p class="error">{error}</p> : null}
-      <div class="actions">
-        <button type="submit">Log in</button>
-      </div>
-    </form>
+    <PageHeader title="Log in" back={false} />
+    <section class="card">
+      <form method="post" action="/login">
+        <Field name="password" label="Password" error={error}>
+          <input
+            type="password"
+            id="password"
+            name="password"
+            autocomplete="current-password"
+            aria-describedby={describedBy('password', error)}
+            aria-invalid={error !== undefined ? 'true' : undefined}
+          />
+        </Field>
+        <div class="actions">
+          <button type="submit" class="primary">
+            Log in
+          </button>
+        </div>
+      </form>
+    </section>
   </Layout>
 );
 
@@ -93,141 +193,212 @@ export const SubscriptionForm: FC<SubscriptionFormProps> = ({
 
   return (
     <>
-      <h1>{mode === 'edit' ? 'Edit subscription' : 'Add subscription'}</h1>
-      <form method="post" action={action}>
-        <label>
-          Name
-          <input type="text" name="name" value={values.name ?? ''} />
-          {errors.name ? <span class="error">{errors.name}</span> : null}
-        </label>
+      <PageHeader
+        title={mode === 'edit' ? 'Edit subscription' : 'Add subscription'}
+      />
+      <section class="card">
+        <form method="post" action={action}>
+          <Field name="name" label="Name" error={errors.name}>
+            <input
+              type="text"
+              id="name"
+              name="name"
+              value={values.name ?? ''}
+              aria-describedby={describedBy('name', errors.name)}
+              aria-invalid={errors.name !== undefined ? 'true' : undefined}
+            />
+          </Field>
 
-        <label>
-          Price
-          <input type="text" name="price" value={values.price ?? ''} />
-          {errors.price ? <span class="error">{errors.price}</span> : null}
-        </label>
+          <Field name="price" label="Price" error={errors.price}>
+            <input
+              type="text"
+              id="price"
+              name="price"
+              value={values.price ?? ''}
+              aria-describedby={describedBy('price', errors.price)}
+              aria-invalid={errors.price !== undefined ? 'true' : undefined}
+            />
+          </Field>
 
-        <label>
-          Billing cycle
-          <select name="cycle">
-            {CYCLES.map((cycle) => (
-              <option value={cycle} selected={values.cycle === cycle}>
-                {cycle}
-              </option>
-            ))}
-          </select>
-          {errors.cycle ? <span class="error">{errors.cycle}</span> : null}
-        </label>
+          <Field name="cycle" label="Billing cycle" error={errors.cycle}>
+            <select
+              id="cycle"
+              name="cycle"
+              aria-describedby={describedBy('cycle', errors.cycle)}
+              aria-invalid={errors.cycle !== undefined ? 'true' : undefined}
+            >
+              {CYCLES.map((cycle) => (
+                <option value={cycle} selected={values.cycle === cycle}>
+                  {cycle}
+                </option>
+              ))}
+            </select>
+          </Field>
 
-        <label>
-          Next date
-          <input
-            type="date"
-            name="nextDate"
-            value={values.nextDate ?? ''}
-          />
-          {errors.nextDate ? (
-            <span class="error">{errors.nextDate}</span>
-          ) : null}
-        </label>
+          <Field name="nextDate" label="Next date" error={errors.nextDate}>
+            <input
+              type="date"
+              id="nextDate"
+              name="nextDate"
+              value={values.nextDate ?? ''}
+              aria-describedby={describedBy('nextDate', errors.nextDate)}
+              aria-invalid={
+                errors.nextDate !== undefined ? 'true' : undefined
+              }
+            />
+          </Field>
 
-        <label>
-          Resume on
-          <input
-            type="date"
+          <Field
             name="resumeDate"
-            value={values.resumeDate ?? ''}
-          />
-          {errors.resumeDate ? (
-            <span class="error">{errors.resumeDate}</span>
-          ) : null}
-        </label>
+            label="Resume on"
+            hint="Only for paused subscriptions"
+            error={errors.resumeDate}
+            resumeField
+          >
+            <input
+              type="date"
+              id="resumeDate"
+              name="resumeDate"
+              value={values.resumeDate ?? ''}
+              aria-describedby={describedBy(
+                'resumeDate',
+                errors.resumeDate,
+                'Only for paused subscriptions',
+              )}
+              aria-invalid={
+                errors.resumeDate !== undefined ? 'true' : undefined
+              }
+            />
+          </Field>
 
-        <label>
-          Reminder days
-          <input
-            type="number"
+          <Field
             name="reminderDays"
-            min="0"
-            max="365"
-            value={values.reminderDays ?? ''}
-          />
-          {errors.reminderDays ? (
-            <span class="error">{errors.reminderDays}</span>
-          ) : null}
-        </label>
+            label="Reminder days"
+            error={errors.reminderDays}
+          >
+            <input
+              type="number"
+              id="reminderDays"
+              name="reminderDays"
+              min="0"
+              max="365"
+              value={values.reminderDays ?? ''}
+              aria-describedby={describedBy(
+                'reminderDays',
+                errors.reminderDays,
+              )}
+              aria-invalid={
+                errors.reminderDays !== undefined ? 'true' : undefined
+              }
+            />
+          </Field>
 
-        <label>
-          <span>
+          <Field
+            name="autoRenews"
+            label="Renews automatically"
+            error={errors.autoRenews}
+            checkbox
+          >
             <input
               type="checkbox"
+              id="autoRenews"
               name="autoRenews"
               value="on"
               checked={values.autoRenews === 'on'}
-            />{' '}
-            Renews automatically
-          </span>
-        </label>
+              aria-describedby={describedBy(
+                'autoRenews',
+                errors.autoRenews,
+              )}
+              aria-invalid={
+                errors.autoRenews !== undefined ? 'true' : undefined
+              }
+            />
+          </Field>
 
-        <label>
-          Category
-          <input type="text" name="category" value={values.category ?? ''} />
-        </label>
+          <Field name="category" label="Category" error={errors.category}>
+            <input
+              type="text"
+              id="category"
+              name="category"
+              value={values.category ?? ''}
+              aria-describedby={describedBy('category', errors.category)}
+              aria-invalid={
+                errors.category !== undefined ? 'true' : undefined
+              }
+            />
+          </Field>
 
-        <label>
-          Notes
-          <textarea name="notes" rows={3}>
-            {values.notes ?? ''}
-          </textarea>
-        </label>
-
-        <label>
-          Status
-          <select name="status">
-            {STATUSES.map((status) => (
-              <option value={status} selected={values.status === status}>
-                {status}
-              </option>
-            ))}
-          </select>
-          {errors.status ? (
-            <span class="error">{errors.status}</span>
-          ) : null}
-        </label>
-
-        <div class="actions">
-          <button type="submit">
-            {mode === 'edit' ? 'Save changes' : 'Add subscription'}
-          </button>
-          <a href="/">Back to dashboard</a>
-        </div>
-      </form>
-
-      {mode === 'edit' && id !== undefined ? (
-        <div class="actions">
-          {values.status === 'active' || values.status === 'trial' ? (
-            <form method="post" action={`/${id}/pause`}>
-              <button type="submit">Pause</button>
-            </form>
-          ) : null}
-          {values.status === 'paused' ? (
-            <form method="post" action={`/${id}/resume`}>
-              <button type="submit">Resume</button>
-            </form>
-          ) : null}
-          <form method="post" action={`/${id}/cancel`}>
-            <button type="submit">Cancel subscription</button>
-          </form>
-          <form method="post" action={`/${id}/delete`}>
-            <button
-              type="submit"
-              onclick={`return confirm(${JSON.stringify(`Delete ${name ?? ''}?`)})`}
+          <Field name="notes" label="Notes" error={errors.notes}>
+            <textarea
+              id="notes"
+              name="notes"
+              rows={3}
+              aria-describedby={describedBy('notes', errors.notes)}
+              aria-invalid={errors.notes !== undefined ? 'true' : undefined}
             >
-              Delete
+              {values.notes ?? ''}
+            </textarea>
+          </Field>
+
+          <Field name="status" label="Status" error={errors.status}>
+            <select
+              id="status"
+              name="status"
+              data-resume-status
+              aria-describedby={describedBy('status', errors.status)}
+              aria-invalid={errors.status !== undefined ? 'true' : undefined}
+            >
+              {STATUSES.map((status) => (
+                <option value={status} selected={values.status === status}>
+                  {status}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <div class="actions">
+            <button type="submit" class="primary">
+              {mode === 'edit' ? 'Save changes' : 'Add subscription'}
             </button>
-          </form>
-        </div>
-      ) : null}
+            <a class="secondary" href="/">
+              Back to dashboard
+            </a>
+          </div>
+        </form>
+
+        {mode === 'edit' && id !== undefined ? (
+          <div class="actions">
+            {values.status === 'active' || values.status === 'trial' ? (
+              <form method="post" action={`/${id}/pause`}>
+                <button type="submit" class="secondary">
+                  Pause
+                </button>
+              </form>
+            ) : null}
+            {values.status === 'paused' ? (
+              <form method="post" action={`/${id}/resume`}>
+                <button type="submit" class="secondary">
+                  Resume
+                </button>
+              </form>
+            ) : null}
+            <form method="post" action={`/${id}/cancel`}>
+              <button type="submit" class="secondary">
+                Cancel subscription
+              </button>
+            </form>
+            <form method="post" action={`/${id}/delete`}>
+              <button
+                type="submit"
+                class="secondary danger"
+                onclick={`return confirm(${JSON.stringify(`Delete ${name ?? ''}?`)})`}
+              >
+                Delete
+              </button>
+            </form>
+          </div>
+        ) : null}
+      </section>
     </>
   );
 };
@@ -239,40 +410,62 @@ export interface SettingsFormProps {
 
 export const SettingsForm: FC<SettingsFormProps> = ({ values, errors }) => (
   <>
-    <h1>Settings</h1>
-    <form method="post" action="/settings">
-      <label>
-        Currency symbol
-        <input
-          type="text"
+    <PageHeader title="Settings" />
+    <section class="card">
+      <form method="post" action="/settings">
+        <Field
           name="currencySymbol"
-          maxlength={3}
-          value={values.currencySymbol ?? ''}
-        />
-        {errors.currencySymbol ? (
-          <span class="error">{errors.currencySymbol}</span>
-        ) : null}
-      </label>
+          label="Currency symbol"
+          error={errors.currencySymbol}
+        >
+          <input
+            type="text"
+            id="currencySymbol"
+            name="currencySymbol"
+            maxlength={3}
+            value={values.currencySymbol ?? ''}
+            aria-describedby={describedBy(
+              'currencySymbol',
+              errors.currencySymbol,
+            )}
+            aria-invalid={
+              errors.currencySymbol !== undefined ? 'true' : undefined
+            }
+          />
+        </Field>
 
-      <label>
-        Default reminder days
-        <input
-          type="number"
+        <Field
           name="defaultReminderDays"
-          min="0"
-          max="365"
-          value={values.defaultReminderDays ?? ''}
-        />
-        {errors.defaultReminderDays ? (
-          <span class="error">{errors.defaultReminderDays}</span>
-        ) : null}
-      </label>
+          label="Default reminder days"
+          error={errors.defaultReminderDays}
+        >
+          <input
+            type="number"
+            id="defaultReminderDays"
+            name="defaultReminderDays"
+            min="0"
+            max="365"
+            value={values.defaultReminderDays ?? ''}
+            aria-describedby={describedBy(
+              'defaultReminderDays',
+              errors.defaultReminderDays,
+            )}
+            aria-invalid={
+              errors.defaultReminderDays !== undefined ? 'true' : undefined
+            }
+          />
+        </Field>
 
-      <div class="actions">
-        <button type="submit">Save settings</button>
-        <a href="/">Back to dashboard</a>
-      </div>
-    </form>
+        <div class="actions">
+          <button type="submit" class="primary">
+            Save settings
+          </button>
+          <a class="secondary" href="/">
+            Back to dashboard
+          </a>
+        </div>
+      </form>
+    </section>
   </>
 );
 

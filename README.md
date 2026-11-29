@@ -1,9 +1,11 @@
 # subtrack
 
-A local, single-user subscription tracker: a web dashboard with monthly spend
-and upcoming renewals, plus a background service that sends reminders before
-each renewal or expiry. It runs offline on your machine or on your own server;
-by default the web server listens on `127.0.0.1` only.
+A single-user subscription tracker that runs as a small server app: a web
+dashboard with monthly spend and upcoming renewals, behind a password login,
+reached through Cloudflare, plus a background service that emails reminders
+before each renewal or expiry. Desktop notifications with `notify-send` remain
+an option when it runs on a local machine; by default the web server listens on
+`127.0.0.1` only.
 
 ## Install
 
@@ -143,6 +145,15 @@ systemctl --user show-environment | grep DBUS
 The output must include `DBUS_SESSION_BUS_ADDRESS`; otherwise notifications
 fail. A failure is logged and retried on the next check, so no reminder is
 lost.
+
+## Manual checks
+
+These checks need a real mailbox, Cloudflare and a browser, so the owner runs
+them by hand:
+
+- A real reminder email arrives from the server.
+- Login works through the Cloudflare hostname.
+- Both themes (light and dark) match the mock-up.
 
 ## Development
 
