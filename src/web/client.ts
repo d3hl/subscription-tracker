@@ -228,6 +228,16 @@ export const clientScript = `
         applyTheme(next);
       });
     }
+
+    var resumeStatus = document.querySelector('[data-resume-status]');
+    var resumeField = document.querySelector('[data-resume-field]');
+    if (resumeStatus !== null && resumeField !== null) {
+      var updateResumeField = function () {
+        resumeField.hidden = resumeStatus.value !== 'paused';
+      };
+      updateResumeField();
+      resumeStatus.addEventListener('change', updateResumeField);
+    }
   }
 
   if (document.readyState === 'loading') {

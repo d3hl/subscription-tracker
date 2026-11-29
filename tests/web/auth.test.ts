@@ -264,3 +264,35 @@ describe('login and sessions', () => {
     expect(markup).toContain('autocomplete="current-password"');
   });
 });
+
+describe('restyled login', () => {
+  it('login_card: the login page uses the card, tokens and page header', async () => {
+    setPassword();
+
+    const response = await get('/login');
+    expect(response.status).toBe(200);
+
+    const body = await response.text();
+    expect(body).toContain('class="card"');
+    expect(body).toContain('--color-accent');
+    expect(body).toContain('prefers-color-scheme: dark');
+    expect(body).toContain('[data-theme="dark"]');
+    expect(body).toContain('class="page-header"');
+    expect(body).toMatch(/<button[^>]*data-theme-toggle[^>]*>/);
+  });
+
+  it('login_wrong_inline: a wrong password links the inline error from the input', async () => {
+    setPassword();
+
+    const response = await login('wrong horse battery');
+    expect(response.status).toBe(401);
+
+    const body = await response.text();
+    const input = /<input[^>]*type="password"[^>]*>/.exec(body);
+    expect(input).not.toBeNull();
+    expect(input?.[0]).toContain('aria-invalid="true"');
+    const describedBy = /aria-describedby="([^"]*)"/.exec(input?.[0] ?? '');
+    expect(describedBy?.[1]?.split(' ')).toContain('password-error');
+    expect(body).toMatch(/id="password-error"[^>]*>[\s\S]*?Wrong password/);
+  });
+});

@@ -669,6 +669,94 @@ form button {
   font-weight: 400;
 }
 
+.card {
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.card form {
+  max-width: none;
+  margin-bottom: 0;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field-hint {
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.field-error {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+}
+
+.field-error-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 999px;
+  background: var(--color-danger);
+  color: var(--color-surface);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  line-height: 1;
+}
+
+[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+label.checkbox {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-weight: 600;
+}
+
+label.checkbox input[type='checkbox'] {
+  width: auto;
+}
+
+a.secondary,
+button.secondary,
+.actions form button.secondary {
+  display: inline-block;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.danger,
+button.secondary.danger,
+.actions form button.secondary.danger {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
 @media (max-width: 60rem) {
   .stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -1,3 +1,5 @@
+import { runInNewContext } from 'node:vm';
+
 import type Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -6,6 +8,7 @@ import { openDb } from '../../src/db/open.js';
 import { type Repo, createRepo } from '../../src/db/repo.js';
 import type { SubscriptionInput } from '../../src/db/repo.js';
 import { createApp } from '../../src/web/app.js';
+import { clientScript } from '../../src/web/client.js';
 
 const PUBLIC_URL = 'http://127.0.0.1:4317';
 const PASSWORD = 'test password 123';
@@ -346,5 +349,203 @@ describe('web app', () => {
     expect(repo.get(1)?.nextDate).toBe('2026-12-05');
     expect(repo.get(1)?.resumeDate).toBeNull();
     expect(repo.get(1)?.anchorDay).toBe(5);
+  });
+});
+
+function ariaIds(tag: string): string[] {
+  const match = /aria-describedby="([^"]*)"/.exec(tag);
+  return match?.[1]?.split(' ') ?? [];
+}
+
+interface ResumeHooks {
+  status: { value: string; addEventListener: (type: string, fn: () => void) => void };
+  field: { hidden: boolean };
+  change: () => void;
+}
+
+function runResumeScript(withHooks: boolean): ResumeHooks {
+  const listeners: Record<string, () => void> = {};
+  const status = {
+    value: 'active',
+    addEventListener: (type: string, handler: () => void) => {
+      listeners[type] = handler;
+    },
+  };
+  const field = { hidden: false };
+  const document = {
+    readyState: 'complete',
+    documentElement: {
+      getAttribute: () => null,
+      setAttribute: () => undefined,
+    },
+    querySelector: (selector: string) => {
+      if (!withHooks) {
+        return null;
+      }
+      if (selector === '[data-resume-status]') {
+        return status;
+      }
+      if (selector === '[data-resume-field]') {
+        return field;
+      }
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  const store = new Map<string, string>();
+  const window = {
+    localStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, value);
+      },
+    },
+    matchMedia: () => ({ matches: false }),
+  };
+
+  runInNewContext(clientScript, { window, document });
+
+  return {
+    status,
+    field,
+    change: () => {
+      listeners.change?.();
+    },
+  };
+}
+
+describe('restyled pages', () => {
+  it('card_and_tokens: add, edit and settings render inside a card with the token stylesheet', async () => {
+    await post('/new', VALID_FIELDS);
+
+    for (const path of ['/new', '/1/edit', '/settings']) {
+      const body = await html(await get(path));
+      expect(body).toContain('class="card"');
+      expect(body).toContain('--color-accent');
+      expect(body).toContain('prefers-color-scheme: dark');
+      expect(body).toContain('[data-theme="dark"]');
+    }
+  });
+
+  it('page_header: add, edit and settings carry the page title and a hidden theme button', async () => {
+    await post('/new', VALID_FIELDS);
+
+    const pages = [
+      ['/new', 'Add subscription'],
+      ['/1/edit', 'Edit subscription'],
+      ['/settings', 'Settings'],
+    ] as const;
+
+    for (const [path, title] of pages) {
+      const body = await html(await get(path));
+      expect(body).toContain('class="page-header"');
+      expect(body).toContain(`<h1>${title}</h1>`);
+      const button = /<button[^>]*data-theme-toggle[^>]*>/.exec(body);
+      expect(button).not.toBeNull();
+      expect(button?.[0]).toContain('data-control="theme"');
+      expect(button?.[0]).toContain('hidden');
+    }
+  });
+
+  it('price_error_link: the price error is linked from the price input', async () => {
+    const response = await post('/new', { ...VALID_FIELDS, price: '0' });
+    expect(response.status).toBe(400);
+    const body = await html(response);
+
+    const input = /<input[^>]*name="price"[^>]*>/.exec(body);
+    expect(input).not.toBeNull();
+    expect(input?.[0]).toContain('aria-invalid="true"');
+    expect(ariaIds(input?.[0] ?? '')).toContain('price-error');
+    expect(body).toMatch(
+      /id="price-error"[^>]*>[\s\S]*?Enter a price above 0, like 9\.99/,
+    );
+  });
+
+  it('settings_error_link: settings errors are linked from their inputs', async () => {
+    const symbol = await post('/settings', {
+      currencySymbol: '',
+      defaultReminderDays: '5',
+    });
+    expect(symbol.status).toBe(400);
+    const symbolBody = await html(symbol);
+    const symbolInput = /<input[^>]*name="currencySymbol"[^>]*>/.exec(
+      symbolBody,
+    );
+    expect(symbolInput).not.toBeNull();
+    expect(symbolInput?.[0]).toContain('aria-invalid="true"');
+    expect(ariaIds(symbolInput?.[0] ?? '')).toContain('currencySymbol-error');
+    expect(symbolBody).toMatch(
+      /id="currencySymbol-error"[^>]*>[\s\S]*?Enter 1 to 3 characters for the currency symbol/,
+    );
+
+    const days = await post('/settings', {
+      currencySymbol: '$',
+      defaultReminderDays: '400',
+    });
+    expect(days.status).toBe(400);
+    const daysBody = await html(days);
+    const daysInput = /<input[^>]*name="defaultReminderDays"[^>]*>/.exec(
+      daysBody,
+    );
+    expect(daysInput).not.toBeNull();
+    expect(daysInput?.[0]).toContain('aria-invalid="true"');
+    expect(ariaIds(daysInput?.[0] ?? '')).toContain(
+      'defaultReminderDays-error',
+    );
+    expect(daysBody).toMatch(
+      /id="defaultReminderDays-error"[^>]*>[\s\S]*?Enter reminder days between 0 and 365/,
+    );
+  });
+
+  it('no_error_no_invalid: a fresh form marks no input invalid', async () => {
+    const body = await html(await get('/new'));
+
+    expect(body).not.toMatch(/<input[^>]*aria-invalid/);
+  });
+
+  it('resume_hint: the Resume on field explains itself and is not hidden by the server', async () => {
+    const body = await html(await get('/new'));
+
+    const input = /<input[^>]*name="resumeDate"[^>]*>/.exec(body);
+    expect(input).not.toBeNull();
+    expect(ariaIds(input?.[0] ?? '')).toContain('resumeDate-hint');
+    expect(body).toMatch(
+      /id="resumeDate-hint"[^>]*>Only for paused subscriptions/,
+    );
+
+    const field = /<[^>]*data-resume-field[^>]*>/.exec(body);
+    expect(field).not.toBeNull();
+    expect(field?.[0]).not.toContain('hidden');
+  });
+
+  it('edit_actions: edit keeps the confirm prompt and the action routes', async () => {
+    await post('/new', VALID_FIELDS);
+
+    const before = await html(await get('/1/edit'));
+    expect(before).toContain('confirm(');
+    expect(before).toContain('action="/1/pause"');
+    expect(before).toContain('action="/1/cancel"');
+
+    await post('/1/pause', {});
+    const after = await html(await get('/1/edit'));
+    expect(after).toContain('action="/1/resume"');
+  });
+
+  it('resume_toggle_script: the browser hides Resume on unless the status is paused', () => {
+    const hooks = runResumeScript(true);
+
+    expect(hooks.field.hidden).toBe(true);
+
+    hooks.status.value = 'paused';
+    hooks.change();
+    expect(hooks.field.hidden).toBe(false);
+
+    hooks.status.value = 'cancelled';
+    hooks.change();
+    expect(hooks.field.hidden).toBe(true);
+  });
+
+  it('resume_toggle_absent: the browser script is a no-op without the form hooks', () => {
+    expect(() => runResumeScript(false)).not.toThrow();
   });
 });
