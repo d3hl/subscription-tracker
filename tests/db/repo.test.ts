@@ -288,7 +288,7 @@ describe('migration 2', () => {
 
     migrate(db);
 
-    expect(db.pragma('user_version', { simple: true })).toBe(2);
+    expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
 
     const afterSubscriptions = db
       .prepare('SELECT * FROM subscriptions ORDER BY id')
@@ -359,12 +359,12 @@ describe('openDb', () => {
 
     const first = openDb(dbPath);
     expect(existsSync(join(dir, 'nested'))).toBe(true);
-    expect(first.pragma('user_version', { simple: true })).toBe(2);
+    expect(first.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
     const created = createRepo(first).create(input());
     first.close();
 
     const second = openDb(dbPath);
-    expect(second.pragma('user_version', { simple: true })).toBe(2);
+    expect(second.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
     expect(createRepo(second).get(created.id)?.name).toBe('Streamly');
     second.close();
   });

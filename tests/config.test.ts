@@ -2,14 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import { ConfigError, loadConfig } from '../src/config.js';
 
+const PUBLIC_URL = 'http://127.0.0.1:4317';
+
+function env(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  return { SUBTRACK_PUBLIC_URL: PUBLIC_URL, ...extra };
+}
+
 function emailEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-  return {
+  return env({
     SUBTRACK_NOTIFIER: 'email',
     SUBTRACK_SMTP_HOST: 'smtp.example.test',
     SUBTRACK_MAIL_FROM: 'subtrack <bot@example.test>',
     SUBTRACK_MAIL_TO: 'me@example.test',
     ...extra,
-  };
+  });
 }
 
 function messageOf(env: NodeJS.ProcessEnv): string {
@@ -24,12 +30,12 @@ function messageOf(env: NodeJS.ProcessEnv): string {
 
 describe('loadConfig', () => {
   it('config_defaults', () => {
-    expect(loadConfig({})).toEqual({
+    expect(loadConfig(env())).toEqual({
       host: '127.0.0.1',
       port: 4317,
       notifier: 'notify-send',
       smtp: null,
-      publicUrl: null,
+      publicUrl: PUBLIC_URL,
     });
   });
 
@@ -73,10 +79,10 @@ describe('loadConfig', () => {
       'SUBTRACK_MAIL_FROM',
       'SUBTRACK_MAIL_TO',
     ]) {
-      const env = emailEnv();
-      delete env[variable];
-      expect(() => loadConfig(env)).toThrow(ConfigError);
-      expect(messageOf(env)).toContain(variable);
+      const missing = emailEnv();
+      delete missing[variable];
+      expect(() => loadConfig(missing)).toThrow(ConfigError);
+      expect(messageOf(missing)).toContain(variable);
     }
   });
 
@@ -92,9 +98,9 @@ describe('loadConfig', () => {
 
   it('config_bad_port', () => {
     for (const value of ['0', '65536', 'abc']) {
-      const env = { SUBTRACK_PORT: value };
-      expect(() => loadConfig(env)).toThrow(ConfigError);
-      expect(messageOf(env)).toContain('SUBTRACK_PORT');
+      const bad = env({ SUBTRACK_PORT: value });
+      expect(() => loadConfig(bad)).toThrow(ConfigError);
+      expect(messageOf(bad)).toContain('SUBTRACK_PORT');
     }
 
     const smtp = emailEnv({ SUBTRACK_SMTP_PORT: 'x' });
@@ -103,7 +109,7 @@ describe('loadConfig', () => {
   });
 
   it('config_bad_values', () => {
-    const notifier = { SUBTRACK_NOTIFIER: 'pager' };
+    const notifier = env({ SUBTRACK_NOTIFIER: 'pager' });
     expect(() => loadConfig(notifier)).toThrow(ConfigError);
     expect(messageOf(notifier)).toContain('SUBTRACK_NOTIFIER');
 
@@ -113,23 +119,23 @@ describe('loadConfig', () => {
   });
 
   it('config_secret_never_in_message', () => {
-    const env = emailEnv({
+    const secret = emailEnv({
       SUBTRACK_SMTP_USER: 'u',
       SUBTRACK_SMTP_PASS: 'hunter2-secret',
     });
-    delete env.SUBTRACK_MAIL_TO;
+    delete secret.SUBTRACK_MAIL_TO;
 
-    const message = messageOf(env);
+    const message = messageOf(secret);
     expect(message).toContain('SUBTRACK_MAIL_TO');
     expect(message).not.toContain('hunter2-secret');
 
     const suppliedValues = ['hunter2-secret', '65536', 'pager', 'yes', 'abc'];
     const messages = [
-      messageOf(env),
-      messageOf({ SUBTRACK_PORT: '65536' }),
-      messageOf({ SUBTRACK_NOTIFIER: 'pager' }),
+      messageOf(secret),
+      messageOf(env({ SUBTRACK_PORT: '65536' })),
+      messageOf(env({ SUBTRACK_NOTIFIER: 'pager' })),
       messageOf(emailEnv({ SUBTRACK_SMTP_SECURE: 'yes' })),
-      messageOf({ SUBTRACK_PORT: 'abc' }),
+      messageOf(env({ SUBTRACK_PORT: 'abc' })),
     ];
     for (const text of messages) {
       for (const value of suppliedValues) {
@@ -140,17 +146,51 @@ describe('loadConfig', () => {
 
   it('config_public_url', () => {
     expect(
-      loadConfig({ SUBTRACK_PUBLIC_URL: 'https://subs.example.test' }).publicUrl,
+      loadConfig(env({ SUBTRACK_PUBLIC_URL: 'https://subs.example.test' }))
+        .publicUrl,
     ).toBe('https://subs.example.test');
-    expect(loadConfig({ SUBTRACK_HOST: '0.0.0.0' }).host).toBe('0.0.0.0');
+    expect(loadConfig(env({ SUBTRACK_HOST: '0.0.0.0' })).host).toBe('0.0.0.0');
+  });
+
+  it('public_url_required', () => {
+    const message = messageOf({});
+
+    expect(message).toContain('SUBTRACK_PUBLIC_URL');
+    expect(messageOf({ SUBTRACK_PUBLIC_URL: '' })).toContain(
+      'SUBTRACK_PUBLIC_URL',
+    );
+  });
+
+  it('public_url_invalid', () => {
+    for (const value of [
+      'ftp://subs.example.test',
+      'not a url',
+      'https://subs.example.test/app',
+      'https://subs.example.test/?q=1',
+      'https://user:pw@subs.example.test',
+    ]) {
+      const invalid = env({ SUBTRACK_PUBLIC_URL: value });
+      expect(() => loadConfig(invalid)).toThrow(ConfigError);
+      const message = messageOf(invalid);
+      expect(message).toContain('SUBTRACK_PUBLIC_URL');
+      expect(message).not.toContain(value);
+    }
+  });
+
+  it('public_url_ok', () => {
+    for (const value of ['https://subs.example.test', 'https://subs.example.test/']) {
+      expect(loadConfig(env({ SUBTRACK_PUBLIC_URL: value })).publicUrl).toBe(
+        'https://subs.example.test',
+      );
+    }
   });
 
   it('config_empty_is_unset', () => {
-    expect(loadConfig({ SUBTRACK_PORT: '' }).port).toBe(4317);
+    expect(loadConfig(env({ SUBTRACK_PORT: '' })).port).toBe(4317);
 
-    const env = emailEnv({ SUBTRACK_MAIL_TO: '' });
-    expect(() => loadConfig(env)).toThrow(ConfigError);
-    expect(messageOf(env)).toContain('SUBTRACK_MAIL_TO');
+    const missingTo = emailEnv({ SUBTRACK_MAIL_TO: '' });
+    expect(() => loadConfig(missingTo)).toThrow(ConfigError);
+    expect(messageOf(missingTo)).toContain('SUBTRACK_MAIL_TO');
   });
 
   it('config_error_type', () => {

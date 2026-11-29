@@ -1,6 +1,12 @@
+import { getConnInfo } from '@hono/node-server/conninfo';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 
+import { SESSION_COOKIE, createGuard } from '../auth/guard.js';
+import { verifyPassword } from '../auth/password.js';
+import type { SessionStore } from '../auth/sessions.js';
+import { createThrottle } from '../auth/throttle.js';
 import type { Repo } from '../db/repo.js';
 import { todayLocal } from '../domain/dates.js';
 import { resumedNextDate } from '../domain/plan.js';
@@ -12,12 +18,34 @@ import {
   type FormErrors,
   type FormValues,
   Layout,
+  LoginPage,
   SettingsForm,
   SubscriptionForm,
   valuesFromSubscription,
 } from './views.js';
 
 const ID_PATTERN = /^\d+$/;
+const SESSION_MAX_AGE_SECONDS = 2592000;
+
+export interface AppDeps {
+  repo: Repo;
+  now: () => Date;
+  sessions: SessionStore;
+  publicUrl: string;
+  throttle?: ReturnType<typeof createThrottle>;
+}
+
+function clientKey(c: Context): string {
+  const forwarded = c.req.header('CF-Connecting-IP')?.trim();
+  if (forwarded !== undefined && forwarded !== '') {
+    return forwarded;
+  }
+  try {
+    return getConnInfo(c).remote.address ?? 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
 
 function newFormValues(settings: Settings): FormValues {
   return {
@@ -45,10 +73,20 @@ async function readForm(c: Context): Promise<FormValues> {
   return form;
 }
 
-export function createApp(deps: { repo: Repo; now: () => Date }): Hono {
+export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   const repo = deps.repo;
+  const throttle = deps.throttle ?? createThrottle();
   const today = () => todayLocal(deps.now());
+
+  app.use(
+    '*',
+    createGuard({
+      sessions: deps.sessions,
+      publicUrl: deps.publicUrl,
+      now: deps.now,
+    }),
+  );
 
   function findSubscription(raw: string | undefined): Subscription | undefined {
     if (raw === undefined || !ID_PATTERN.test(raw)) {
@@ -56,6 +94,41 @@ export function createApp(deps: { repo: Repo; now: () => Date }): Hono {
     }
     return repo.get(Number(raw));
   }
+
+  app.get('/login', (c) => c.html(<LoginPage />));
+
+  app.post('/login', async (c) => {
+    const form = await readForm(c);
+    const password = form.password ?? '';
+    const key = clientKey(c);
+    await throttle.before(key, deps.now());
+
+    const stored = deps.sessions.getPasswordHash();
+    if (stored !== null && verifyPassword(password, stored)) {
+      throttle.succeed(key);
+      const token = deps.sessions.create(deps.now());
+      setCookie(c, SESSION_COOKIE, token, {
+        httpOnly: true,
+        sameSite: 'Lax',
+        path: '/',
+        maxAge: SESSION_MAX_AGE_SECONDS,
+        secure: deps.publicUrl.startsWith('https:'),
+      });
+      return c.redirect('/', 302);
+    }
+
+    throttle.fail(key, deps.now());
+    return c.html(<LoginPage error="Wrong password" />, 401);
+  });
+
+  app.post('/logout', (c) => {
+    const token = getCookie(c, SESSION_COOKIE);
+    if (token !== undefined) {
+      deps.sessions.destroy(token);
+    }
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
+    return c.redirect('/login', 302);
+  });
 
   app.get('/', (c) => {
     const settings = repo.getSettings();

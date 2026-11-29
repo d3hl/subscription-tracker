@@ -11,8 +11,9 @@ import type { Summary } from './summary.js';
 export type FormValues = Record<string, string>;
 export type FormErrors = Record<string, string>;
 
-export const Layout: FC<PropsWithChildren<{ title: string }>> = ({
+export const Layout: FC<PropsWithChildren<{ title: string; loggedIn?: boolean }>> = ({
   title,
+  loggedIn = true,
   children,
 }) => (
   <>
@@ -29,13 +30,44 @@ export const Layout: FC<PropsWithChildren<{ title: string }>> = ({
           <a class="brand" href="/">
             Subscriptions
           </a>
-          <a href="/new">Add new</a>
-          <a href="/settings">Settings</a>
+          {loggedIn ? (
+            <>
+              <a href="/new">Add new</a>
+              <a href="/settings">Settings</a>
+              <form class="logout" method="post" action="/logout">
+                <button type="submit">Log out</button>
+              </form>
+            </>
+          ) : null}
         </nav>
         <main>{children}</main>
       </body>
     </html>
   </>
+);
+
+export interface LoginPageProps {
+  error?: string;
+}
+
+export const LoginPage: FC<LoginPageProps> = ({ error }) => (
+  <Layout title="Log in" loggedIn={false}>
+    <h1>Log in</h1>
+    <form method="post" action="/login">
+      <label>
+        Password
+        <input
+          type="password"
+          name="password"
+          autocomplete="current-password"
+        />
+      </label>
+      {error ? <p class="error">{error}</p> : null}
+      <div class="actions">
+        <button type="submit">Log in</button>
+      </div>
+    </form>
+  </Layout>
 );
 
 export interface DashboardProps {
