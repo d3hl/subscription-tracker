@@ -4,6 +4,7 @@ import type { Child, FC, PropsWithChildren } from 'hono/jsx';
 import { formatMoney } from '../domain/money.js';
 import type { Subscription } from '../domain/types.js';
 import { CYCLES, STATUSES } from '../domain/types.js';
+import { LogoutForm, SettingsLink, ThemeButton } from './dashboard.js';
 import { css } from './style.css.js';
 
 export {
@@ -16,7 +17,6 @@ export type FormErrors = Record<string, string>;
 
 export const Layout: FC<PropsWithChildren<{ title: string; loggedIn?: boolean }>> = ({
   title,
-  loggedIn = true,
   children,
 }) => (
   <>
@@ -30,20 +30,6 @@ export const Layout: FC<PropsWithChildren<{ title: string; loggedIn?: boolean }>
         <script src="/app.js" defer></script>
       </head>
       <body>
-        <nav>
-          <a class="brand" href="/">
-            Subscriptions
-          </a>
-          {loggedIn ? (
-            <>
-              <a href="/new">Add new</a>
-              <a href="/settings">Settings</a>
-              <form class="logout" method="post" action="/logout">
-                <button type="submit">Log out</button>
-              </form>
-            </>
-          ) : null}
-        </nav>
         <main>{children}</main>
       </body>
     </html>
@@ -53,24 +39,26 @@ export const Layout: FC<PropsWithChildren<{ title: string; loggedIn?: boolean }>
 export interface PageHeaderProps {
   title: string;
   back?: boolean;
+  loggedIn?: boolean;
 }
 
-export const PageHeader: FC<PageHeaderProps> = ({ title, back = true }) => (
+export const PageHeader: FC<PageHeaderProps> = ({
+  title,
+  back = true,
+  loggedIn = true,
+}) => (
   <header class="page-header">
     <div class="page-heading">
       <h1>{title}</h1>
     </div>
     <div class="header-actions">
-      <button
-        type="button"
-        class="theme-button"
-        data-control="theme"
-        data-theme-toggle
-        aria-label="Toggle colour theme"
-        hidden
-      >
-        {'\u25d0'}
-      </button>
+      <ThemeButton />
+      {loggedIn ? (
+        <>
+          <SettingsLink />
+          <LogoutForm />
+        </>
+      ) : null}
       {back ? (
         <a class="secondary" href="/">
           Back to dashboard
@@ -151,7 +139,7 @@ export interface LoginPageProps {
 
 export const LoginPage: FC<LoginPageProps> = ({ error }) => (
   <Layout title="Log in" loggedIn={false}>
-    <PageHeader title="Log in" back={false} />
+    <PageHeader title="Log in" back={false} loggedIn={false} />
     <section class="card">
       <form method="post" action="/login">
         <Field name="password" label="Password" error={error}>
@@ -360,9 +348,6 @@ export const SubscriptionForm: FC<SubscriptionFormProps> = ({
             <button type="submit" class="primary">
               {mode === 'edit' ? 'Save changes' : 'Add subscription'}
             </button>
-            <a class="secondary" href="/">
-              Back to dashboard
-            </a>
           </div>
         </form>
 
@@ -460,9 +445,6 @@ export const SettingsForm: FC<SettingsFormProps> = ({ values, errors }) => (
           <button type="submit" class="primary">
             Save settings
           </button>
-          <a class="secondary" href="/">
-            Back to dashboard
-          </a>
         </div>
       </form>
     </section>

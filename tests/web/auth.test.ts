@@ -295,4 +295,18 @@ describe('restyled login', () => {
     expect(describedBy?.[1]?.split(' ')).toContain('password-error');
     expect(body).toMatch(/id="password-error"[^>]*>[\s\S]*?Wrong password/);
   });
+
+  it('login_header: the login page has one header with only the theme button', async () => {
+    setPassword();
+
+    const response = await get('/login');
+    expect(response.status).toBe(200);
+
+    const body = await response.text();
+    expect(body).not.toContain('<nav');
+    expect(body).not.toContain('action="/logout"');
+    expect(body).not.toContain('href="/settings"');
+    expect((body.match(/class="page-header"/g) ?? []).length).toBe(1);
+    expect(body).toMatch(/<button[^>]*data-theme-toggle[^>]*>/);
+  });
 });

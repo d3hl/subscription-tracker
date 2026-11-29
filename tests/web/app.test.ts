@@ -9,6 +9,7 @@ import { type Repo, createRepo } from '../../src/db/repo.js';
 import type { SubscriptionInput } from '../../src/db/repo.js';
 import { createApp } from '../../src/web/app.js';
 import { clientScript } from '../../src/web/client.js';
+import { css } from '../../src/web/style.css.js';
 
 const PUBLIC_URL = 'http://127.0.0.1:4317';
 const PASSWORD = 'test password 123';
@@ -547,5 +548,220 @@ describe('restyled pages', () => {
 
   it('resume_toggle_absent: the browser script is a no-op without the form hooks', () => {
     expect(() => runResumeScript(false)).not.toThrow();
+  });
+});
+
+function cssBlock(cssText: string, start: string): string {
+  const from = cssText.indexOf(start);
+  if (from < 0) {
+    throw new Error(`missing block ${start}`);
+  }
+  const lines = cssText.slice(from + start.length).split('\n');
+  const end = lines.findIndex((line) => line === '}');
+  if (end < 0) {
+    throw new Error(`unterminated block ${start}`);
+  }
+  return lines.slice(0, end).join('\n');
+}
+
+function tokenValue(blockText: string, name: string): string {
+  const match = new RegExp(`${name}:\\s*([^;]+);`).exec(blockText);
+  if (match === null) {
+    throw new Error(`missing token ${name}`);
+  }
+  return (match[1] ?? '').trim();
+}
+
+function luminanceChannel(value: number): number {
+  const channel = value / 255;
+  return channel <= 0.03928
+    ? channel / 12.92
+    : Math.pow((channel + 0.055) / 1.055, 2.4);
+}
+
+function relativeLuminance(hex: string): number {
+  const value = hex.replace('#', '');
+  const red = parseInt(value.slice(0, 2), 16);
+  const green = parseInt(value.slice(2, 4), 16);
+  const blue = parseInt(value.slice(4, 6), 16);
+  return (
+    0.2126 * luminanceChannel(red) +
+    0.7152 * luminanceChannel(green) +
+    0.0722 * luminanceChannel(blue)
+  );
+}
+
+function contrastRatio(first: string, second: string): number {
+  const a = relativeLuminance(first);
+  const b = relativeLuminance(second);
+  const lighter = Math.max(a, b);
+  const darker = Math.min(a, b);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+const DARK_DECLARATIONS = [
+  '--color-bg: #131512',
+  '--color-surface: #1b1e1a',
+  '--color-surface-alt: #242822',
+  '--color-border: #343a31',
+  '--color-input-border: #6c7366',
+  '--color-accent: #5cc4a6',
+  '--color-on-accent: #131512',
+  '--color-warning-bg: #3a2b12',
+  '--color-success-bg: #1b3a31',
+  '--color-danger-bg: #3d1b18',
+  '--cat-0: #5cc4a6',
+  '--cat-1: #f1b24a',
+  '--cat-2: #8cbde0',
+  '--cat-3: #c98bbb',
+  '--cat-4: #5e6458',
+];
+
+const CATEGORY_DECLARATIONS = [
+  '--cat-0: #5cc4a6',
+  '--cat-1: #f1b24a',
+  '--cat-2: #8cbde0',
+  '--cat-3: #c98bbb',
+  '--cat-4: #5e6458',
+];
+
+describe('site header and theme', () => {
+  it('single_header: every page has one header, no nav and one logout form', async () => {
+    await post('/new', VALID_FIELDS);
+
+    for (const path of ['/', '/new', '/1/edit', '/settings']) {
+      const body = await html(await get(path));
+
+      expect(body).not.toContain('<nav');
+      expect(body).not.toContain('Add new');
+      expect((body.match(/class="page-header"/g) ?? []).length).toBe(1);
+      expect((body.match(/action="\/logout"/g) ?? []).length).toBe(1);
+
+      const settings = /<a[^>]*href="\/settings"[^>]*>[\s\S]*?<\/a>/.exec(body);
+      expect(settings).not.toBeNull();
+      expect(settings?.[0]).toContain('aria-label="Settings"');
+      expect(settings?.[0]).toContain('<svg');
+
+      const backCount = (body.match(/Back to dashboard/g) ?? []).length;
+      expect(backCount).toBe(path === '/' ? 0 : 1);
+    }
+  });
+
+  it('dashboard_order: the header controls appear in the mock-up order', async () => {
+    const body = await html(await get('/'));
+
+    const markers = [
+      'data-control="period"',
+      'data-theme-toggle',
+      'href="/new"',
+      'href="/settings"',
+      'action="/logout"',
+    ];
+    const indexes = markers.map((marker) => body.indexOf(marker));
+
+    for (const index of indexes) {
+      expect(index).toBeGreaterThanOrEqual(0);
+    }
+    for (let position = 1; position < indexes.length; position += 1) {
+      expect(indexes[position]).toBeGreaterThan(indexes[position - 1] ?? -1);
+    }
+    expect((body.match(/href="\/new"/g) ?? []).length).toBe(1);
+  });
+
+  it('button_classes: primary, secondary and danger share one button system', async () => {
+    await post('/new', VALID_FIELDS);
+
+    const dashboard = await html(await get('/'));
+    const add = /<a[^>]*href="\/new"[^>]*>/.exec(dashboard)?.[0] ?? '';
+    expect(add).toContain('primary');
+    const logout = /<button[^>]*>Log out<\/button>/.exec(dashboard)?.[0] ?? '';
+    expect(logout).toContain('secondary');
+
+    const edit = await html(await get('/1/edit'));
+    const pause = /<button[^>]*>\s*Pause\s*<\/button>/.exec(edit)?.[0] ?? '';
+    expect(pause).toContain('secondary');
+    const cancelSubscription =
+      /<button[^>]*>\s*Cancel subscription\s*<\/button>/.exec(edit)?.[0] ?? '';
+    expect(cancelSubscription).toContain('secondary');
+    const del = /<button[^>]*>\s*Delete\s*<\/button>/.exec(edit)?.[0] ?? '';
+    expect(del).toContain('secondary');
+    expect(del).toContain('danger');
+    expect(del).toContain('confirm(');
+
+    const addForm =
+      /<form method="post" action="\/new">[\s\S]*?<\/form>/.exec(
+        await html(await get('/new')),
+      )?.[0] ?? '';
+    const addSubmit =
+      /<button[^>]*type="submit"[^>]*>/.exec(addForm)?.[0] ?? '';
+    expect(addSubmit).toContain('primary');
+
+    const settingsForm =
+      /<form method="post" action="\/settings">[\s\S]*?<\/form>/.exec(
+        await html(await get('/settings')),
+      )?.[0] ?? '';
+    const settingsSubmit =
+      /<button[^>]*type="submit"[^>]*>/.exec(settingsForm)?.[0] ?? '';
+    expect(settingsSubmit).toContain('primary');
+  });
+
+  it('theme_icon: the theme button holds a hidden moon and sun, never a text glyph', async () => {
+    for (const path of ['/', '/new']) {
+      const body = await html(await get(path));
+      const button =
+        /<button[^>]*data-theme-toggle[^>]*>[\s\S]*?<\/button>/.exec(body)?.[0] ??
+        '';
+
+      expect(button).toContain('hidden');
+      expect(button).toContain('data-control="theme"');
+      expect(button).toMatch(/<svg[^>]*class="[^"]*icon-moon/);
+      expect(button).toMatch(/<svg[^>]*class="[^"]*icon-sun/);
+      for (const glyph of ['\u25d0', '\u2600', '\u263e']) {
+        expect(body).not.toContain(glyph);
+      }
+    }
+  });
+
+  it('dark_tokens: both dark theme blocks use the mock-up palette', () => {
+    const mediaBlock = cssBlock(css, ':root:not([data-theme]) {');
+    const darkBlock = cssBlock(css, ':root[data-theme="dark"] {');
+
+    for (const blockText of [mediaBlock, darkBlock]) {
+      for (const declaration of DARK_DECLARATIONS) {
+        expect(blockText).toContain(declaration);
+      }
+    }
+  });
+
+  it('light_tokens: the light theme keeps the category colours and a readable teal accent', () => {
+    const rootBlock = cssBlock(css, ':root {');
+    const lightBlock = cssBlock(css, ':root[data-theme="light"] {');
+
+    for (const blockText of [rootBlock, lightBlock]) {
+      for (const declaration of CATEGORY_DECLARATIONS) {
+        expect(blockText).toContain(declaration);
+      }
+      expect(tokenValue(blockText, '--color-accent')).toBe('#1f7f66');
+      expect(tokenValue(blockText, '--color-on-accent')).toBe('#ffffff');
+      expect(
+        contrastRatio(
+          tokenValue(blockText, '--color-accent'),
+          tokenValue(blockText, '--color-surface'),
+        ),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('theme_rules: the stylesheet has the icon, button and no-nav rules', () => {
+    for (const selector of [
+      '.icon-moon',
+      '.icon-sun',
+      '.icon-button',
+      '.primary',
+      '.secondary',
+    ]) {
+      expect(css).toContain(selector);
+    }
+    expect(css).not.toMatch(/nav\s*\{/);
   });
 });
