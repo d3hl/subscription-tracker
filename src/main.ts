@@ -2,39 +2,45 @@ import { fileURLToPath } from 'node:url';
 
 import { serve } from '@hono/node-server';
 
+import { type Config, ConfigError, loadConfig } from './config.js';
 import { defaultDbPath, openDb } from './db/open.js';
 import { createRepo } from './db/repo.js';
 import { installService } from './install-service.js';
-import { notifySend } from './service/notifier.js';
+import { type Notifier, emailNotifier, notifySend } from './service/notifier.js';
 import { createChecker } from './service/runner.js';
 import { startScheduler } from './service/scheduler.js';
 import { createApp } from './web/app.js';
 
-const DEFAULT_PORT = 4317;
+function configFromEnv(): Config {
+  try {
+    return loadConfig(process.env);
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      console.error(error.message);
+      process.exit(1);
+    }
+    throw error;
+  }
+}
 
-function parsePort(raw: string | undefined): number | null {
-  if (raw === undefined) {
-    return DEFAULT_PORT;
+function notifierFor(config: Config): Notifier {
+  if (config.notifier === 'email') {
+    if (config.smtp === null) {
+      throw new Error('email notifications require SMTP configuration');
+    }
+    return emailNotifier(config.smtp, config.publicUrl);
   }
-  const port = Number(raw);
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    return null;
-  }
-  return port;
+  return notifySend();
 }
 
 function run(): void {
-  const port = parsePort(process.env.SUBTRACK_PORT);
-  if (port === null) {
-    console.error('SUBTRACK_PORT must be a port number between 1 and 65535');
-    process.exit(1);
-  }
+  const config = configFromEnv();
 
   const db = openDb(defaultDbPath(process.env));
   const repo = createRepo(db);
   const checker = createChecker({
     repo,
-    notify: notifySend(),
+    notify: notifierFor(config),
     now: () => new Date(),
     log: (message) => console.error(message),
   });
@@ -44,19 +50,21 @@ function run(): void {
   const server = serve(
     {
       fetch: createApp({ repo, now: () => new Date() }).fetch,
-      hostname: '127.0.0.1',
-      port,
+      hostname: config.host,
+      port: config.port,
     },
     () => {
       scheduler = startScheduler(checker);
-      console.log(`subtrack listening on http://127.0.0.1:${port}`);
+      console.log(
+        `subtrack listening on http://${config.host}:${config.port}`,
+      );
     },
   );
 
   server.on('error', (error: NodeJS.ErrnoException) => {
     if (error.code === 'EADDRINUSE') {
       console.error(
-        `Port ${port} is in use — is subtrack already running? (systemctl --user status subtrack)`,
+        `Port ${config.port} is in use — is subtrack already running? (systemctl --user status subtrack)`,
       );
       db.close();
       process.exit(1);
