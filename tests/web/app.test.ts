@@ -237,4 +237,78 @@ describe('web app', () => {
     expect(expiredRow).toMatch(/class="[^"]*inactive/);
     expect(expiredRow).toContain('expired');
   });
+
+  it('pause: POST /:id/pause pauses an active subscription', async () => {
+    await post('/new', VALID_FIELDS);
+
+    const response = await post('/1/pause', {});
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/');
+    expect(repo.get(1)?.status).toBe('paused');
+    expect(repo.get(1)?.resumeDate).toBeNull();
+  });
+
+  it('pause_trial: a trial can be paused', async () => {
+    repo.create(input({ status: 'trial' }));
+
+    const response = await post('/1/pause', {});
+
+    expect(response.status).toBe(302);
+    expect(repo.get(1)?.status).toBe('paused');
+  });
+
+  it('resume_active_conflict: POST /:id/resume rejects an active subscription', async () => {
+    repo.create(input());
+
+    const response = await post('/1/resume', {});
+
+    expect(response.status).toBe(409);
+    expect(repo.get(1)?.status).toBe('active');
+  });
+
+  it('pause_cancelled_conflict: POST /:id/pause rejects a cancelled subscription', async () => {
+    repo.create(input({ status: 'cancelled' }));
+
+    const response = await post('/1/pause', {});
+
+    expect(response.status).toBe(409);
+    expect(repo.get(1)?.status).toBe('cancelled');
+  });
+
+  it('resume_expires: resuming a non-renewing plan with a past date expires it', async () => {
+    repo.create(
+      input({
+        status: 'paused',
+        autoRenews: false,
+        nextDate: '2026-10-05',
+        resumeDate: null,
+      }),
+    );
+
+    const response = await post('/1/resume', {});
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/');
+    expect(repo.get(1)?.status).toBe('expired');
+  });
+
+  it('edit_resume_rule: setting Active without a new date resumes with today', async () => {
+    repo.create(
+      input({ status: 'paused', nextDate: '2026-10-05', resumeDate: null }),
+    );
+
+    const response = await post('/1/edit', {
+      ...VALID_FIELDS,
+      nextDate: '2026-10-05',
+      status: 'active',
+    });
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe('/');
+    expect(repo.get(1)?.status).toBe('active');
+    expect(repo.get(1)?.nextDate).toBe('2026-12-05');
+    expect(repo.get(1)?.resumeDate).toBeNull();
+    expect(repo.get(1)?.anchorDay).toBe(5);
+  });
 });

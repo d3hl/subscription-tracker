@@ -1,10 +1,9 @@
 import type { SubscriptionInput } from '../db/repo.js';
 import type { Cycle, Settings, Status } from './types.js';
-import { CYCLES } from './types.js';
+import { CYCLES, STATUSES } from './types.js';
 
 const PRICE_PATTERN = /^(\d+)(?:[.,](\d{1,2}))?$/;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const STATUSES: readonly Status[] = ['active', 'cancelled', 'expired'];
 
 export type FormResult =
   | { ok: true; value: SubscriptionInput }
@@ -56,6 +55,7 @@ function parseReminderDays(
 export function parseSubscriptionForm(
   form: Record<string, string>,
   defaults: Settings,
+  today: string,
 ): FormResult {
   const errors: Record<string, string> = {};
 
@@ -93,6 +93,18 @@ export function parseSubscriptionForm(
     errors.status = 'Choose a valid status';
   }
 
+  const resumeInput = (form.resumeDate ?? '').trim();
+  let resumeDate: string | null = null;
+  if (status === 'paused' && resumeInput !== '') {
+    if (!isRealDate(resumeInput)) {
+      errors.resumeDate = 'Enter a real date as YYYY-MM-DD';
+    } else if (resumeInput < today) {
+      errors.resumeDate = 'Pick today or a later date';
+    } else {
+      resumeDate = resumeInput;
+    }
+  }
+
   if (Object.keys(errors).length > 0) {
     return { ok: false, errors };
   }
@@ -109,6 +121,7 @@ export function parseSubscriptionForm(
     reminderDays: reminder.value,
     category: category === '' ? null : category,
     notes: notes === '' ? null : notes,
+    resumeDate,
     ...(status === undefined ? {} : { status: status as Status }),
   };
 

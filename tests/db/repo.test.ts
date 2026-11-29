@@ -2,8 +2,10 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { MIGRATIONS, migrate } from '../../src/db/migrations.js';
 import { defaultDbPath, openDb } from '../../src/db/open.js';
 import {
   type SubscriptionInput,
@@ -57,6 +59,7 @@ describe('createRepo', () => {
       category: 'Streaming',
       notes: 'shared plan',
       status: 'active',
+      resumeDate: null,
       createdAt: created.createdAt,
       updatedAt: created.updatedAt,
     });
@@ -197,6 +200,156 @@ describe('createRepo', () => {
   });
 });
 
+describe('migration 2', () => {
+  it('migration_upgrades_v1', () => {
+    const db = new Database(':memory:');
+    db.exec(MIGRATIONS[0]);
+    db.pragma('user_version = 1');
+
+    const insert = db.prepare(`
+      INSERT INTO subscriptions (
+        id, name, price_cents, cycle, next_date, anchor_day, auto_renews,
+        reminder_days, category, notes, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+
+    insert.run(
+      2,
+      'Active',
+      1599,
+      'monthly',
+      '2026-12-10',
+      10,
+      1,
+      3,
+      'Streaming',
+      'keep me',
+      'active',
+      '2026-11-01T00:00:00.000Z',
+      '2026-11-02T00:00:00.000Z',
+    );
+    insert.run(
+      5,
+      'Cancelled',
+      999,
+      'yearly',
+      '2027-01-05',
+      5,
+      0,
+      7,
+      null,
+      'note',
+      'cancelled',
+      '2026-10-01T00:00:00.000Z',
+      '2026-10-02T00:00:00.000Z',
+    );
+    insert.run(
+      9,
+      'Expired',
+      500,
+      'weekly',
+      '2026-06-01',
+      1,
+      1,
+      0,
+      null,
+      null,
+      'expired',
+      '2026-05-01T00:00:00.000Z',
+      '2026-05-02T00:00:00.000Z',
+    );
+    db.prepare(
+      'INSERT INTO reminders_sent (subscription_id, due_date, sent_at) VALUES (?, ?, ?)',
+    ).run(2, '2026-12-10', '2026-12-07T09:00:00.000Z');
+
+    insert.run(
+      12,
+      'Deleted',
+      100,
+      'monthly',
+      '2026-12-20',
+      20,
+      1,
+      3,
+      null,
+      null,
+      'active',
+      '2026-11-01T00:00:00.000Z',
+      '2026-11-01T00:00:00.000Z',
+    );
+    db.prepare('DELETE FROM subscriptions WHERE id = ?').run(12);
+
+    const beforeSubscriptions = db
+      .prepare('SELECT * FROM subscriptions ORDER BY id')
+      .all() as Array<Record<string, unknown>>;
+    const beforeSent = db
+      .prepare('SELECT * FROM reminders_sent ORDER BY subscription_id, due_date')
+      .all() as Array<Record<string, unknown>>;
+
+    migrate(db);
+
+    expect(db.pragma('user_version', { simple: true })).toBe(2);
+
+    const afterSubscriptions = db
+      .prepare('SELECT * FROM subscriptions ORDER BY id')
+      .all() as Array<Record<string, unknown>>;
+    expect(
+      afterSubscriptions.map((row) => {
+        const { resume_date: _resumeDate, ...rest } = row;
+        return rest;
+      }),
+    ).toEqual(beforeSubscriptions);
+    expect(afterSubscriptions.every((row) => row.resume_date === null)).toBe(
+      true,
+    );
+    expect(
+      db
+        .prepare('SELECT * FROM reminders_sent ORDER BY subscription_id, due_date')
+        .all(),
+    ).toEqual(beforeSent);
+
+    const created = createRepo(db).create(input());
+    for (const row of beforeSubscriptions) {
+      expect(created.id).toBeGreaterThan(row.id as number);
+    }
+    expect(created.id).toBeGreaterThan(12);
+    db.close();
+  });
+
+  it('pause_and_activate', () => {
+    const db = openDb(':memory:');
+    const repo = createRepo(db);
+    const created = repo.create(input({ nextDate: '2026-01-31' }));
+
+    repo.pause(created.id, '2027-01-12');
+    const paused = repo.get(created.id);
+    expect(paused?.status).toBe('paused');
+    expect(paused?.resumeDate).toBe('2027-01-12');
+    expect(paused?.anchorDay).toBe(31);
+
+    repo.activate(created.id, '2027-02-05');
+    const activated = repo.get(created.id);
+    expect(activated?.status).toBe('active');
+    expect(activated?.nextDate).toBe('2027-02-05');
+    expect(activated?.resumeDate).toBeNull();
+    expect(activated?.anchorDay).toBe(31);
+    db.close();
+  });
+
+  it('status_check', () => {
+    const db = openDb(':memory:');
+    const insert = db.prepare(`
+      INSERT INTO subscriptions (
+        name, price_cents, cycle, next_date, anchor_day, auto_renews,
+        reminder_days, category, notes, status, created_at, updated_at
+      ) VALUES ('Bogus', 100, 'monthly', '2026-12-10', 10, 1, 3, NULL, NULL, ?, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')
+    `);
+
+    expect(() => insert.run('bogus')).toThrow();
+    db.close();
+  });
+});
+
 describe('openDb', () => {
   it('creates missing directories, keeps data across reopen and does not rerun migrations', () => {
     const dir = tempDir();
@@ -206,12 +359,12 @@ describe('openDb', () => {
 
     const first = openDb(dbPath);
     expect(existsSync(join(dir, 'nested'))).toBe(true);
-    expect(first.pragma('user_version', { simple: true })).toBe(1);
+    expect(first.pragma('user_version', { simple: true })).toBe(2);
     const created = createRepo(first).create(input());
     first.close();
 
     const second = openDb(dbPath);
-    expect(second.pragma('user_version', { simple: true })).toBe(1);
+    expect(second.pragma('user_version', { simple: true })).toBe(2);
     expect(createRepo(second).get(created.id)?.name).toBe('Streamly');
     second.close();
   });

@@ -5,6 +5,7 @@ import { type SubscriptionInput, createRepo } from '../../src/db/repo.js';
 import type { Notifier } from '../../src/service/notifier.js';
 import { createChecker } from '../../src/service/runner.js';
 import { startScheduler } from '../../src/service/scheduler.js';
+import { createApp } from '../../src/web/app.js';
 
 function fake(failInitially = false): {
   notify: Notifier;
@@ -222,6 +223,60 @@ describe('createChecker', () => {
       skippedQuietHours: false,
     });
     expect(notifier.calls.length).toBe(2);
+    db.close();
+  });
+
+  it('activate_action', async () => {
+    const db = openDb(':memory:');
+    const repo = createRepo(db);
+    const notifier = fake();
+    const sub = repo.create(
+      input({
+        status: 'trial',
+        priceCents: 1298,
+        nextDate: '2026-12-08',
+        anchorDay: 8,
+      }),
+    );
+    const activate = vi.spyOn(repo, 'activate');
+    const check = createChecker({
+      repo,
+      notify: notifier.notify,
+      now: at(2026, 12, 9, 10, 0),
+    });
+
+    await check();
+
+    expect(activate).toHaveBeenCalledWith(sub.id, '2027-01-08');
+    expect(repo.get(sub.id)?.status).toBe('active');
+    expect(repo.get(sub.id)?.nextDate).toBe('2027-01-08');
+    db.close();
+  });
+
+  it('manual_resume_no_false_late', async () => {
+    const db = openDb(':memory:');
+    const repo = createRepo(db);
+    const notifier = fake();
+    const sub = repo.create(
+      input({
+        status: 'paused',
+        nextDate: '2026-10-05',
+        anchorDay: 5,
+        resumeDate: null,
+      }),
+    );
+    const now = at(2026, 12, 1, 10, 0);
+    const app = createApp({ repo, now });
+
+    const response = await app.request(`/${sub.id}/resume`, { method: 'POST' });
+    expect(response.status).toBe(302);
+    expect(repo.get(sub.id)?.status).toBe('active');
+    expect(repo.get(sub.id)?.nextDate).toBe('2026-12-05');
+    expect(repo.get(sub.id)?.resumeDate).toBeNull();
+
+    const check = createChecker({ repo, notify: notifier.notify, now });
+    await check();
+    expect(notifier.calls).toEqual([]);
     db.close();
   });
 });
