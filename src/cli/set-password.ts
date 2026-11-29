@@ -45,18 +45,27 @@ export function createPrompter(
   const lines: string[] = [];
   const waiters: Array<(line: string) => void> = [];
   let closed = false;
-  let muted = false;
 
   const rl = createInterface(
     terminal ? { input, output, terminal: true } : { input, terminal: false },
   );
   const mutable = rl as unknown as MutableOutput;
   const echo = mutable._writeToOutput;
+  let echoRestored = false;
+
+  function restoreEcho(): void {
+    if (terminal && !echoRestored) {
+      mutable._writeToOutput = echo;
+      echoRestored = true;
+    }
+  }
+
+  if (terminal) {
+    mutable._writeToOutput = () => {};
+  }
 
   function nextLine(line: string): void {
     if (terminal) {
-      mutable._writeToOutput = echo;
-      muted = false;
       output.write('\n');
     }
     const waiter = waiters.shift();
@@ -70,10 +79,7 @@ export function createPrompter(
   rl.on('line', nextLine);
   rl.on('close', () => {
     closed = true;
-    if (terminal && muted) {
-      mutable._writeToOutput = echo;
-      muted = false;
-    }
+    restoreEcho();
     while (waiters.length > 0) {
       waiters.shift()?.('');
     }
@@ -91,17 +97,13 @@ export function createPrompter(
         return Promise.resolve('');
       }
 
-      if (terminal && !muted) {
-        mutable._writeToOutput = () => {};
-        muted = true;
-      }
-
       return new Promise((resolve) => {
         waiters.push(resolve);
       });
     },
 
     close(): void {
+      restoreEcho();
       rl.close();
     },
   };

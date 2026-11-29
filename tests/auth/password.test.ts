@@ -125,11 +125,14 @@ describe('createPrompter', () => {
   const t0 = new Date('2026-12-01T10:00:00Z');
   const password = 'correct horse battery';
 
-  function harness() {
+  function harness(tty = false) {
     const db = openDb(':memory:');
     const store = createSessionStore(db);
     const printed: string[] = [];
     const input = new PassThrough();
+    if (tty) {
+      (input as PassThrough & { isTTY?: boolean }).isTTY = true;
+    }
     const chunks: string[] = [];
     const output = new Writable({
       write(chunk, _encoding, callback) {
@@ -167,6 +170,26 @@ describe('createPrompter', () => {
     h.input.end();
 
     const code = await runSetPassword(h.deps);
+    h.prompter.close();
+
+    expect(code).toBe(0);
+    expect(h.printed).toEqual(['Password set. All sessions signed out.']);
+    const stored = h.store.getPasswordHash();
+    expect(stored).not.toBeNull();
+    expect(verifyPassword(password, stored ?? '')).toBe(true);
+    const text = h.chunks.join('');
+    expect(text).toContain('New password: ');
+    expect(text).toContain('Repeat password: ');
+    expect(text).not.toContain(password);
+    h.db.close();
+  });
+
+  it('tty_two_lines_one_chunk', async () => {
+    const h = harness(true);
+
+    const run = runSetPassword(h.deps);
+    h.input.write(`${password}\r${password}\r`);
+    const code = await run;
     h.prompter.close();
 
     expect(code).toBe(0);
