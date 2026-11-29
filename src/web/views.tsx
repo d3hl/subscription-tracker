@@ -1,12 +1,15 @@
 import { raw } from 'hono/html';
 import type { FC, PropsWithChildren } from 'hono/jsx';
 
-import { daysBetween, formatShort } from '../domain/dates.js';
-import { formatMoney, monthlyCents } from '../domain/money.js';
-import type { Settings, Subscription } from '../domain/types.js';
-import { CYCLE_SUFFIX, CYCLES, STATUSES } from '../domain/types.js';
+import { formatMoney } from '../domain/money.js';
+import type { Subscription } from '../domain/types.js';
+import { CYCLES, STATUSES } from '../domain/types.js';
 import { css } from './style.css.js';
-import type { Summary } from './summary.js';
+
+export {
+  Dashboard,
+  type DashboardProps,
+} from './dashboard.js';
 
 export type FormValues = Record<string, string>;
 export type FormErrors = Record<string, string>;
@@ -24,6 +27,7 @@ export const Layout: FC<PropsWithChildren<{ title: string; loggedIn?: boolean }>
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{title}</title>
         <style>{raw(css)}</style>
+        <script src="/app.js" defer></script>
       </head>
       <body>
         <nav>
@@ -69,122 +73,6 @@ export const LoginPage: FC<LoginPageProps> = ({ error }) => (
     </form>
   </Layout>
 );
-
-export interface DashboardProps {
-  summary: Summary;
-  subs: Subscription[];
-  settings: Settings;
-  today: string;
-}
-
-export const Dashboard: FC<DashboardProps> = ({
-  summary,
-  subs,
-  settings,
-  today,
-}) => {
-  const symbol = settings.currencySymbol;
-  const sorted = [...subs].sort(
-    (a, b) =>
-      a.nextDate.localeCompare(b.nextDate) || a.name.localeCompare(b.name),
-  );
-
-  return (
-    <>
-      <h1>Subscriptions</h1>
-      <p class="total">
-        Monthly: <strong>{formatMoney(summary.monthlyTotalCents, symbol)}</strong>
-      </p>
-
-      <section>
-        <h2>Upcoming (next 30 days)</h2>
-        {summary.upcoming.length === 0 ? (
-          <p>Nothing due in the next 30 days.</p>
-        ) : (
-          <ul class="upcoming">
-            {summary.upcoming.map((sub) => {
-              const dueIn = daysBetween(today, sub.nextDate);
-              const insideReminderWindow = dueIn <= sub.reminderDays;
-              return (
-                <li class={insideReminderWindow ? 'warning' : undefined}>
-                  {insideReminderWindow ? (
-                    <span title="Reminder due">{'\u26a0'}</span>
-                  ) : null}{' '}
-                  {sub.name} — {formatShort(sub.nextDate)} (in {dueIn} days){' '}
-                  {formatMoney(sub.priceCents, symbol)}/
-                  {CYCLE_SUFFIX[sub.cycle]}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
-
-      <section>
-        <h2>By category</h2>
-        {summary.byCategory.length === 0 ? (
-          <p>No active subscriptions yet.</p>
-        ) : (
-          <ul class="categories">
-            {summary.byCategory.map((entry) => (
-              <li>
-                {entry.category}: {formatMoney(entry.monthlyCents, symbol)}/mo
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section>
-        <h2>All subscriptions</h2>
-        {sorted.length === 0 ? (
-          <p>No subscriptions yet. Add one to get started.</p>
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Price</th>
-                <th>Cycle</th>
-                <th>Next date</th>
-                <th>Monthly</th>
-                <th>Status</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((sub) => {
-                const inactive =
-                  sub.status === 'cancelled' || sub.status === 'expired';
-                return (
-                  <tr class={inactive ? 'inactive' : undefined}>
-                    <td>{sub.name}</td>
-                    <td>{formatMoney(sub.priceCents, symbol)}</td>
-                    <td>{sub.cycle}</td>
-                    <td>{formatShort(sub.nextDate)}</td>
-                    <td>
-                      {formatMoney(
-                        monthlyCents(sub.priceCents, sub.cycle),
-                        symbol,
-                      )}
-                    </td>
-                    <td>{sub.status}</td>
-                    <td>
-                      <a href={`/${sub.id}/edit`}>Edit</a>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-        <p>
-          <a href="/new">+ Add new</a>
-        </p>
-      </section>
-    </>
-  );
-};
 
 export interface SubscriptionFormProps {
   mode: 'new' | 'edit';

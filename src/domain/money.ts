@@ -13,6 +13,19 @@ export function monthlyCents(priceCents: number, cycle: Cycle): number {
   }
 }
 
+export function yearlyCents(priceCents: number, cycle: Cycle): number {
+  switch (cycle) {
+    case 'weekly':
+      return priceCents * 52;
+    case 'monthly':
+      return priceCents * 12;
+    case 'quarterly':
+      return priceCents * 4;
+    case 'yearly':
+      return priceCents;
+  }
+}
+
 export function formatMoney(cents: number, symbol: string): string {
   const rounded = Math.round(cents);
   const sign = rounded < 0 ? '-' : '';

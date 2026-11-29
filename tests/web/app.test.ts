@@ -250,7 +250,9 @@ describe('web app', () => {
     repo.create(input({ name: 'Later', nextDate: '2026-12-20', reminderDays: 3 }));
 
     const body = await html(await get('/'));
-    expect((body.match(/\u26a0/g) ?? []).length).toBe(1);
+    const listStart = body.indexOf('data-rows');
+    const list = body.slice(listStart, body.indexOf('</ul>', listStart));
+    expect((list.match(/Renews in/g) ?? []).length).toBe(1);
   });
 
   it('inactive_rows: cancelled and expired rows are greyed and show their status', async () => {
@@ -258,15 +260,18 @@ describe('web app', () => {
     repo.create(input({ name: 'Cloudbox', status: 'expired' }));
 
     const body = await html(await get('/'));
-    const table = body.slice(body.indexOf('<table>'), body.indexOf('</table>'));
-    const rows = table.split('<tr');
-    const cancelledRow = rows.find((row) => row.includes('Newsly'));
-    const expiredRow = rows.find((row) => row.includes('Cloudbox'));
+    const rows = body.split('<li');
+    const cancelledRow = rows.find((row) =>
+      row.includes('data-name="Newsly"'),
+    );
+    const expiredRow = rows.find((row) =>
+      row.includes('data-name="Cloudbox"'),
+    );
 
     expect(cancelledRow).toMatch(/class="[^"]*inactive/);
-    expect(cancelledRow).toContain('cancelled');
+    expect(cancelledRow?.toLowerCase()).toContain('cancelled');
     expect(expiredRow).toMatch(/class="[^"]*inactive/);
-    expect(expiredRow).toContain('expired');
+    expect(expiredRow?.toLowerCase()).toContain('expired');
   });
 
   it('pause: POST /:id/pause pauses an active subscription', async () => {
