@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { createSessionStore } from '../../src/auth/sessions.js';
 import { openDb } from '../../src/db/open.js';
 import { type SubscriptionInput, createRepo } from '../../src/db/repo.js';
 import type { Notifier } from '../../src/service/notifier.js';
@@ -266,9 +267,31 @@ describe('createChecker', () => {
       }),
     );
     const now = at(2026, 12, 1, 10, 0);
-    const app = createApp({ repo, now });
+    const sessions = createSessionStore(db);
+    const password = 'test password 123';
+    sessions.setPassword(password, now());
+    const app = createApp({
+      repo,
+      now,
+      sessions,
+      publicUrl: 'http://127.0.0.1:4317',
+    });
+    const login = await app.request('/login', {
+      method: 'POST',
+      headers: { Origin: 'http://127.0.0.1:4317' },
+      body: new URLSearchParams({ password }),
+    });
+    const cookie = /subtrack_session=([^;]+)/.exec(
+      login.headers.get('set-cookie') ?? '',
+    )?.[1];
 
-    const response = await app.request(`/${sub.id}/resume`, { method: 'POST' });
+    const response = await app.request(`/${sub.id}/resume`, {
+      method: 'POST',
+      headers: {
+        Cookie: `subtrack_session=${cookie}`,
+        Origin: 'http://127.0.0.1:4317',
+      },
+    });
     expect(response.status).toBe(302);
     expect(repo.get(sub.id)?.status).toBe('active');
     expect(repo.get(sub.id)?.nextDate).toBe('2026-12-05');

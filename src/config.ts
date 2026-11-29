@@ -13,7 +13,7 @@ export interface Config {
   port: number;
   notifier: 'notify-send' | 'email';
   smtp: SmtpConfig | null;
-  publicUrl: string | null;
+  publicUrl: string;
 }
 
 export class ConfigError extends Error {
@@ -46,6 +46,38 @@ function readPort(
     throw new ConfigError(`${key} must be a port number between 1 and 65535`);
   }
   return port;
+}
+
+function readPublicUrl(env: NodeJS.ProcessEnv): string {
+  const raw = read(env, 'SUBTRACK_PUBLIC_URL');
+  if (raw === null) {
+    throw new ConfigError(
+      'SUBTRACK_PUBLIC_URL is required: set it to the site origin, for example http://127.0.0.1:4317',
+    );
+  }
+
+  const invalid = new ConfigError(
+    'SUBTRACK_PUBLIC_URL must be an http or https origin, for example https://subs.example.test',
+  );
+
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw invalid;
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw invalid;
+  }
+  if (url.username !== '' || url.password !== '') {
+    throw invalid;
+  }
+  if (url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+    throw invalid;
+  }
+
+  return url.origin;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -120,6 +152,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port,
     notifier,
     smtp,
-    publicUrl: read(env, 'SUBTRACK_PUBLIC_URL'),
+    publicUrl: readPublicUrl(env),
   };
 }

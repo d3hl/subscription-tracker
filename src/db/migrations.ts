@@ -74,6 +74,9 @@ export const MIGRATIONS: readonly string[] = [
 
   DROP TABLE _subtrack_seq;
   `,
+  `
+  CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+  `,
 ];
 
 export function migrate(db: Database.Database): void {

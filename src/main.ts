@@ -2,6 +2,8 @@ import { fileURLToPath } from 'node:url';
 
 import { serve } from '@hono/node-server';
 
+import { createSessionStore } from './auth/sessions.js';
+import { createPrompter, runSetPassword } from './cli/set-password.js';
 import { type Config, ConfigError, loadConfig } from './config.js';
 import { defaultDbPath, openDb } from './db/open.js';
 import { createRepo } from './db/repo.js';
@@ -33,11 +35,29 @@ function notifierFor(config: Config): Notifier {
   return notifySend();
 }
 
+async function setPassword(): Promise<void> {
+  const db = openDb(defaultDbPath(process.env));
+  const prompter = createPrompter(process.stdin, process.stdout);
+  try {
+    const code = await runSetPassword({
+      store: createSessionStore(db),
+      ask: prompter.ask,
+      print: (line) => console.log(line),
+      now: () => new Date(),
+    });
+    process.exitCode = code;
+  } finally {
+    prompter.close();
+    db.close();
+  }
+}
+
 function run(): void {
   const config = configFromEnv();
 
   const db = openDb(defaultDbPath(process.env));
   const repo = createRepo(db);
+  const sessions = createSessionStore(db);
   const checker = createChecker({
     repo,
     notify: notifierFor(config),
@@ -49,7 +69,12 @@ function run(): void {
 
   const server = serve(
     {
-      fetch: createApp({ repo, now: () => new Date() }).fetch,
+      fetch: createApp({
+        repo,
+        now: () => new Date(),
+        sessions,
+        publicUrl: config.publicUrl,
+      }).fetch,
       hostname: config.host,
       port: config.port,
     },
@@ -86,6 +111,11 @@ function run(): void {
 
 if (process.argv[2] === 'install-service') {
   installService(fileURLToPath(import.meta.url));
+} else if (process.argv[2] === 'set-password') {
+  setPassword().catch((error: unknown) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
 } else {
   run();
 }
