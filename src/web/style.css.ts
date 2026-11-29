@@ -5,20 +5,25 @@ export const css = `
   --color-surface: #ffffff;
   --color-surface-alt: #eef1f6;
   --color-border: #d8dee8;
+  --color-input-border: #d8dee8;
   --color-text: #171c26;
   --color-muted: #667085;
-  --color-accent: #3556d8;
-  --color-accent-soft: #e7ecff;
+  --color-accent: #1f7f66;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #e3f4ee;
   --color-warning: #9a5b00;
   --color-warning-bg: #fff3dc;
   --color-danger: #b3261e;
+  --color-danger-bg: #fdecea;
   --color-success: #157347;
-  --cat-0: #4f6df5;
-  --cat-1: #12a594;
-  --cat-2: #d97706;
-  --cat-3: #a855f7;
-  --cat-4: #94a3b8;
+  --color-success-bg: #e3f4ee;
+  --cat-0: #5cc4a6;
+  --cat-1: #f1b24a;
+  --cat-2: #8cbde0;
+  --cat-3: #c98bbb;
+  --cat-4: #5e6458;
   --radius: 12px;
+  --control-height: 2.25rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -34,47 +39,55 @@ export const css = `
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme]) {
-    color-scheme: dark;
-    --color-bg: #10131a;
-    --color-surface: #191e27;
-    --color-surface-alt: #222936;
-    --color-border: #313a49;
-    --color-text: #eef1f6;
-    --color-muted: #9aa4b5;
-    --color-accent: #8fa8ff;
-    --color-accent-soft: #263154;
-    --color-warning: #ffc46b;
-    --color-warning-bg: #3a2a10;
-    --color-danger: #ff8a80;
-    --color-success: #6ee7a8;
-    --cat-0: #7d95ff;
-    --cat-1: #3fd0bd;
-    --cat-2: #f6b44c;
-    --cat-3: #c792ff;
-    --cat-4: #94a3b8;
-  }
+:root:not([data-theme]) {
+  color-scheme: dark;
+  --color-bg: #131512;
+  --color-surface: #1b1e1a;
+  --color-surface-alt: #242822;
+  --color-border: #343a31;
+  --color-input-border: #6c7366;
+  --color-text: #eef0ec;
+  --color-muted: #9ba096;
+  --color-accent: #5cc4a6;
+  --color-on-accent: #131512;
+  --color-accent-soft: #2a3a31;
+  --color-warning: #f1b24a;
+  --color-warning-bg: #3a2b12;
+  --color-danger: #ff8a80;
+  --color-danger-bg: #3d1b18;
+  --color-success: #5cc4a6;
+  --color-success-bg: #1b3a31;
+  --cat-0: #5cc4a6;
+  --cat-1: #f1b24a;
+  --cat-2: #8cbde0;
+  --cat-3: #c98bbb;
+  --cat-4: #5e6458;
+}
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --color-bg: #10131a;
-  --color-surface: #191e27;
-  --color-surface-alt: #222936;
-  --color-border: #313a49;
-  --color-text: #eef1f6;
-  --color-muted: #9aa4b5;
-  --color-accent: #8fa8ff;
-  --color-accent-soft: #263154;
-  --color-warning: #ffc46b;
-  --color-warning-bg: #3a2a10;
+  --color-bg: #131512;
+  --color-surface: #1b1e1a;
+  --color-surface-alt: #242822;
+  --color-border: #343a31;
+  --color-input-border: #6c7366;
+  --color-text: #eef0ec;
+  --color-muted: #9ba096;
+  --color-accent: #5cc4a6;
+  --color-on-accent: #131512;
+  --color-accent-soft: #2a3a31;
+  --color-warning: #f1b24a;
+  --color-warning-bg: #3a2b12;
   --color-danger: #ff8a80;
-  --color-success: #6ee7a8;
-  --cat-0: #7d95ff;
-  --cat-1: #3fd0bd;
-  --cat-2: #f6b44c;
-  --cat-3: #c792ff;
-  --cat-4: #94a3b8;
+  --color-danger-bg: #3d1b18;
+  --color-success: #5cc4a6;
+  --color-success-bg: #1b3a31;
+  --cat-0: #5cc4a6;
+  --cat-1: #f1b24a;
+  --cat-2: #8cbde0;
+  --cat-3: #c98bbb;
+  --cat-4: #5e6458;
 }
 
 :root[data-theme="light"] {
@@ -83,19 +96,23 @@ export const css = `
   --color-surface: #ffffff;
   --color-surface-alt: #eef1f6;
   --color-border: #d8dee8;
+  --color-input-border: #d8dee8;
   --color-text: #171c26;
   --color-muted: #667085;
-  --color-accent: #3556d8;
-  --color-accent-soft: #e7ecff;
+  --color-accent: #1f7f66;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #e3f4ee;
   --color-warning: #9a5b00;
   --color-warning-bg: #fff3dc;
   --color-danger: #b3261e;
+  --color-danger-bg: #fdecea;
   --color-success: #157347;
-  --cat-0: #4f6df5;
-  --cat-1: #12a594;
-  --cat-2: #d97706;
-  --cat-3: #a855f7;
-  --cat-4: #94a3b8;
+  --color-success-bg: #e3f4ee;
+  --cat-0: #5cc4a6;
+  --cat-1: #f1b24a;
+  --cat-2: #8cbde0;
+  --cat-3: #c98bbb;
+  --cat-4: #5e6458;
 }
 
 * {
@@ -123,20 +140,6 @@ a {
 h1,
 h2 {
   line-height: 1.2;
-}
-
-nav {
-  display: flex;
-  gap: var(--space-4);
-  align-items: baseline;
-  border-bottom: 1px solid var(--color-border);
-  padding-bottom: var(--space-3);
-  margin-bottom: var(--space-5);
-}
-
-nav .brand {
-  font-weight: 700;
-  margin-right: auto;
 }
 
 .money {
@@ -176,17 +179,92 @@ nav .brand {
 }
 
 .primary {
-  display: inline-block;
-  padding: var(--space-2) var(--space-4);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 0;
   border-radius: var(--radius);
   background: var(--color-accent);
-  color: #ffffff;
+  color: var(--color-on-accent);
   font-weight: 600;
   text-decoration: none;
+  cursor: pointer;
+}
+
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--control-height);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.icon-button svg {
+  width: 18px;
+  height: 18px;
+}
+
+.icon-moon {
+  display: none;
+}
+
+.icon-sun {
+  display: inline;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .icon-moon {
+    display: inline;
+  }
+
+  :root:not([data-theme]) .icon-sun {
+    display: none;
+  }
+}
+
+:root[data-theme="dark"] .icon-moon {
+  display: inline;
+}
+
+:root[data-theme="dark"] .icon-sun {
+  display: none;
+}
+
+:root[data-theme="light"] .icon-moon {
+  display: none;
+}
+
+:root[data-theme="light"] .icon-sun {
+  display: inline;
 }
 
 .period-switch {
   display: inline-flex;
+  align-items: stretch;
+  height: var(--control-height);
   padding: 2px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
@@ -196,7 +274,7 @@ nav .brand {
 .period-switch button {
   border: 0;
   border-radius: calc(var(--radius) - 3px);
-  padding: var(--space-1) var(--space-3);
+  padding: 0 var(--space-3);
   background: transparent;
   color: var(--color-muted);
   font: inherit;
@@ -204,19 +282,9 @@ nav .brand {
 }
 
 .period-switch button.active {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  font-weight: 600;
-}
-
-.theme-button {
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-surface);
+  background: var(--color-surface-alt);
   color: var(--color-text);
-  font: inherit;
-  padding: var(--space-1) var(--space-3);
-  cursor: pointer;
+  font-weight: 600;
 }
 
 .stats {
@@ -245,7 +313,7 @@ nav .brand {
 .stat.accent {
   border-color: transparent;
   background: var(--color-accent);
-  color: #ffffff;
+  color: var(--color-on-accent);
 }
 
 .stat.accent h2,
@@ -284,7 +352,7 @@ nav .brand {
 .toolbar select {
   font: inherit;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-input-border);
   border-radius: var(--radius);
   background: var(--color-surface);
   color: inherit;
@@ -407,10 +475,14 @@ nav .brand {
   color: var(--color-warning);
 }
 
+.badge.success {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
 .badge.danger {
-  background: transparent;
+  background: var(--color-danger-bg);
   color: var(--color-danger);
-  box-shadow: inset 0 0 0 1px currentColor;
 }
 
 .row-price {
@@ -631,7 +703,7 @@ form select,
 form textarea {
   font: inherit;
   padding: var(--space-2);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-input-border);
   border-radius: var(--space-1);
   background: var(--color-surface);
   color: inherit;
@@ -639,11 +711,6 @@ form textarea {
 
 form button {
   font: inherit;
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--color-accent);
-  border-radius: var(--space-1);
-  background: var(--color-accent);
-  color: #ffffff;
   cursor: pointer;
 }
 
@@ -655,12 +722,6 @@ form button {
 
 .actions form {
   margin: 0;
-}
-
-.actions form button {
-  background: var(--color-surface);
-  color: var(--color-text);
-  border-color: var(--color-border);
 }
 
 .error {
@@ -737,22 +798,8 @@ label.checkbox input[type='checkbox'] {
   width: auto;
 }
 
-a.secondary,
-button.secondary,
-.actions form button.secondary {
-  display: inline-block;
-  padding: var(--space-2) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font-weight: 600;
-  text-decoration: none;
-}
-
 .danger,
-button.secondary.danger,
-.actions form button.secondary.danger {
+button.secondary.danger {
   color: var(--color-danger);
   border-color: var(--color-danger);
 }

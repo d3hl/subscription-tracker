@@ -53,7 +53,6 @@ export const clientScript = `
     if (button === null) {
       return;
     }
-    button.textContent = theme === 'dark' ? '\\u2600' : '\\u263e';
     button.setAttribute(
       'aria-label',
       theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'

@@ -447,4 +447,74 @@ describe('dashboard', () => {
     expect(body).toContain('subtrack.theme');
     expect(body).toContain('subtrack.period');
   });
+
+  it('status_badges: active renewals are success, cancelled danger and paused plain', async () => {
+    repo.create(input({ name: 'Later', nextDate: '2026-12-20', reminderDays: 3 }));
+    repo.create(input({ name: 'Gone', status: 'cancelled' }));
+    repo.create(
+      input({ name: 'On hold', status: 'paused', resumeDate: '2027-01-12' }),
+    );
+
+    const body = await (await get('/')).text();
+
+    expect(rowFor(body, 'Later')).toMatch(/class="badge success"/);
+    expect(rowFor(body, 'Gone')).toMatch(/class="badge danger"/);
+    expect(rowFor(body, 'On hold')).toMatch(/class="badge"/);
+    expect(rowFor(body, 'On hold')).not.toMatch(
+      /class="badge (success|danger|warning)"/,
+    );
+  });
+
+  it('theme_script: the button switches theme without changing its text', () => {
+    const attrs: Record<string, string> = {};
+    let clickHandler: (() => void) | undefined;
+    const button = {
+      textContent: 'unchanged',
+      setAttribute: (name: string, value: string) => {
+        attrs[name] = value;
+      },
+      addEventListener: (type: string, handler: () => void) => {
+        if (type === 'click') {
+          clickHandler = handler;
+        }
+      },
+    };
+    let theme: string | null = null;
+    const document = {
+      readyState: 'complete',
+      documentElement: {
+        getAttribute: (name: string) =>
+          name === 'data-theme' ? theme : null,
+        setAttribute: (name: string, value: string) => {
+          if (name === 'data-theme') {
+            theme = value;
+          }
+        },
+      },
+      querySelector: (selector: string) =>
+        selector === '[data-theme-toggle]' ? button : null,
+      querySelectorAll: () => [],
+    };
+    const store = new Map<string, string>();
+    const window = {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          store.set(key, value);
+        },
+      },
+      matchMedia: () => ({ matches: false }),
+    };
+
+    runInNewContext(clientScript, { window, document });
+
+    expect(button.textContent).toBe('unchanged');
+    expect(attrs['aria-label']).toBe('Switch to dark theme');
+
+    clickHandler?.();
+
+    expect(theme).toBe('dark');
+    expect(attrs['aria-label']).toBe('Switch to light theme');
+    expect(button.textContent).toBe('unchanged');
+  });
 });
