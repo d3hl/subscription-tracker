@@ -1,3 +1,71 @@
+# Progressive Context Shaping — stable instructions
+
+This section is the agent entry point; README.md remains the operator guide.
+The owner explicitly authorized this context initialization on 2026-12-04,
+including this AGENTS.md edit. It does not widen future product-task scope.
+CLAUDE.md imports @AGENTS.md, so these rules apply there without duplicating them.
+
+## Mandatory execution loop
+
+1. **Initialize:** Read README.md → current.md → consult contextmap.md.
+   Load only the mapped files needed for the selected sub-task. For product work,
+   also read the designs/plans and the assigned issue/latest HANDOFF required below.
+   Run `bd prime` and inspect the relevant Beads issue. Validate a dispatched task's
+   read-only Contract Master bundle against its recorded source SHA and canonical
+   SHA-256 digest before executing it; a sibling worktree is not a verified bundle.
+2. **Execute:** Work on one bounded sub-task. Preserve module boundaries and
+   acceptance criteria. Write and run a failing test before changing product behavior;
+   make the smallest change and run the relevant tests and required checks.
+3. **Checkpoint:** Rewrite current.md with the actual state, evidence and next action.
+   Record meaningful failed attempts in decisions.md; stop on unresolved ambiguity or
+   errors rather than accumulating speculative changes. Send the coordinator a HANDOFF;
+   only the manager writes Linear. Local handoffs must state when unsynced.
+
+## Operational quality
+
+- TypeScript strict ESM, Node >=22, NodeNext imports with `.js` suffixes; server
+  rendered Hono JSX, no separate frontend framework or asset build.
+- Keep domain logic free of I/O. Inject clocks, notification transports and storage
+  dependencies. Database migrations are append-only; preserve month-end anchors,
+  reminder deduplication, retry ordering and local calendar dates.
+- Stored prices are integer cents. Monthly normalization can yield fractional cents;
+  round at presentation/summary boundaries as the existing code does.
+- `npm ci` installs the lockfile; `npm test` runs Vitest; `npx tsc --noEmit`
+  typechecks src; `npm run build` compiles to dist. No linter/formatter script is
+  configured. Do not invent a lint gate or treat typechecking as test compilation.
+- Prefer registered Contract Master checks in disposable copies. Do not assume
+  existing node_modules or dist are current. Record command, exit code, counts,
+  commit and limitations. Owner-only service/mailbox/visual checks are not automated passes.
+- Retain single-user authentication, origin validation and loopback deployment.
+  Current code supports SMTP and a Cloudflare tunnel; the older offline-only/no-login
+  design describes v1, not the current implemented feature set. Never broaden the
+  listen address from 127.0.0.1 without explicit approved scope.
+
+## Action boundaries
+
+Explicit human approval is required before spending money or provisioning billable
+resources; deleting files outside a declared disposable scratch zone; production
+releases/deployments; service installation/restart; changing live credentials or a
+real database; or external network calls outside the approved task and destinations.
+Read-only connected-source queries required by the task are sanctioned; they do not
+sanction sending messages, email, uploading private data or making unrelated calls.
+Explain destructive operations before executing them. Use task-owned scratch paths
+under the system temporary directory and never treat the repository as scratch.
+Commit, push, merge and Dolt remote sync require explicit authority; the conservative
+Beads profile applies. Use 1Password Service Account references, never hardcoded secrets.
+Never commit databases, personal subscription data, tokens or SMTP credentials.
+
+## Context hygiene
+
+current.md is the compact operational snapshot, contextmap.md routes targeted reads,
+and decisions.md holds selective history. Beads owns task status; current.md checkboxes
+are a review snapshot, not a second queue. Linear owns product acceptance and manager
+handoffs. Current user instructions override historical records. Do not load all source,
+all history or old plans by default. Consult decisions.md only for a relevant decision
+or failure; keep raw logs, transcripts and credentials out of these four files.
+At checkpoints, replace stale state rather than append contradictory updates. Keep
+current.md to roughly one page and history entries brief, linking evidence instead.
+
 # Repository directory
 
 Before planning or editing, explicitly read:
