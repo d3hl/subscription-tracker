@@ -77,6 +77,48 @@ export const MIGRATIONS: readonly string[] = [
   `
   CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
   `,
+  `
+  ALTER TABLE subscriptions ADD COLUMN email_sender TEXT;
+
+  CREATE TABLE imported_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id TEXT NOT NULL UNIQUE,
+    sender TEXT,
+    sender_domain TEXT,
+    subject TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'received' CHECK(status IN ('received','read','failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    text TEXT,
+    extraction_json TEXT,
+    error TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE findings (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email_id INTEGER NOT NULL REFERENCES imported_emails(id),
+    previous_email_id INTEGER REFERENCES imported_emails(id),
+    subscription_id INTEGER REFERENCES subscriptions(id) ON DELETE SET NULL,
+    target_key TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('price_change','new_subscription')),
+    service TEXT NOT NULL,
+    amount_cents INTEGER,
+    currency TEXT,
+    cycle TEXT CHECK(cycle IS NULL OR cycle IN ('weekly','monthly','quarterly','yearly')),
+    effective_date TEXT,
+    low_confidence INTEGER NOT NULL DEFAULT 0,
+    cycle_differs INTEGER NOT NULL DEFAULT 0,
+    currency_differs INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'open' CHECK(state IN ('open','accepted','dismissed')),
+    notified_at TEXT,
+    created_at TEXT NOT NULL,
+    decided_at TEXT
+  );
+
+  CREATE UNIQUE INDEX findings_open_target ON findings(kind, target_key) WHERE state = 'open';
+  CREATE INDEX findings_subscription ON findings(subscription_id);
+  `,
 ];
 
 export function migrate(db: Database.Database): void {

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createImportStore } from '../../src/db/imports.js';
 import { MIGRATIONS, migrate } from '../../src/db/migrations.js';
 import { defaultDbPath, openDb } from '../../src/db/open.js';
 import {
@@ -60,6 +61,7 @@ describe('createRepo', () => {
       notes: 'shared plan',
       status: 'active',
       resumeDate: null,
+      emailSender: null,
       createdAt: created.createdAt,
       updatedAt: created.updatedAt,
     });
@@ -70,6 +72,24 @@ describe('createRepo', () => {
 
     expect(repo.get(created.id)).toEqual(created);
     expect(repo.get(9999)).toBeUndefined();
+    db.close();
+  });
+
+  it('keeps emailSender through create and update unless explicitly changed', () => {
+    const db = openDb(':memory:');
+    const repo = createRepo(db);
+
+    const plain = repo.create(input());
+    expect(plain.emailSender).toBeNull();
+
+    const created = repo.create(input({ emailSender: 'vendor.example.test' }));
+    expect(created.emailSender).toBe('vendor.example.test');
+
+    const kept = repo.update(created.id, input());
+    expect(kept.emailSender).toBe('vendor.example.test');
+
+    const cleared = repo.update(created.id, input({ emailSender: null }));
+    expect(cleared.emailSender).toBeNull();
     db.close();
   });
 
@@ -172,6 +192,76 @@ describe('createRepo', () => {
     expect(repo.get(created.id)).toBeUndefined();
     expect(repo.wasSent(created.id, '2026-12-10')).toBe(false);
     expect(repo.list()).toEqual([]);
+    db.close();
+  });
+
+  it('dismisses open findings when a subscription is removed', () => {
+    const db = openDb(':memory:');
+    const repo = createRepo(db);
+    const imports = createImportStore(db);
+    const created = repo.create(input());
+    const targetKey = 'sub:' + created.id;
+
+    const firstEmail = imports.insertEmail({
+      messageId: '<finding-1@example.test>',
+      sender: 'billing@vendor.example.test',
+      senderDomain: 'vendor.example.test',
+      subject: 'Your receipt',
+      receivedAt: '2026-12-01T10:00:00.000Z',
+      text: 'Total 17.99',
+    });
+    const open = imports.upsertFinding({
+      emailId: firstEmail.id,
+      subscriptionId: created.id,
+      targetKey,
+      kind: 'price_change',
+      service: 'Streamly',
+      amountCents: 1799,
+      currency: 'EUR',
+      cycle: 'monthly',
+      effectiveDate: '2026-12-03',
+      lowConfidence: false,
+      cycleDiffers: false,
+      currencyDiffers: false,
+      createdAt: '2026-12-01T10:05:00.000Z',
+    });
+
+    const secondEmail = imports.insertEmail({
+      messageId: '<finding-2@example.test>',
+      sender: 'billing@vendor.example.test',
+      senderDomain: 'vendor.example.test',
+      subject: 'Welcome',
+      receivedAt: '2026-12-01T11:00:00.000Z',
+      text: 'Welcome aboard',
+    });
+    const accepted = imports.upsertFinding({
+      emailId: secondEmail.id,
+      subscriptionId: created.id,
+      targetKey,
+      kind: 'new_subscription',
+      service: 'Streamly',
+      amountCents: null,
+      currency: null,
+      cycle: null,
+      effectiveDate: null,
+      lowConfidence: false,
+      cycleDiffers: false,
+      currencyDiffers: false,
+      createdAt: '2026-12-01T11:05:00.000Z',
+    });
+    imports.decide(accepted.id, 'accepted', '2026-12-02T09:00:00.000Z');
+
+    expect(() => repo.remove(created.id)).not.toThrow();
+
+    expect(repo.get(created.id)).toBeUndefined();
+    expect(imports.openFindings()).toEqual([]);
+
+    const row = db
+      .prepare('SELECT * FROM findings WHERE id = ?')
+      .get(open.id) as Record<string, unknown>;
+    expect(row.state).toBe('dismissed');
+    expect(typeof row.decided_at).toBe('string');
+    expect(row.subscription_id).toBeNull();
     db.close();
   });
 
@@ -295,11 +385,18 @@ describe('migration 2', () => {
       .all() as Array<Record<string, unknown>>;
     expect(
       afterSubscriptions.map((row) => {
-        const { resume_date: _resumeDate, ...rest } = row;
+        const {
+          resume_date: _resumeDate,
+          email_sender: _emailSender,
+          ...rest
+        } = row;
         return rest;
       }),
     ).toEqual(beforeSubscriptions);
     expect(afterSubscriptions.every((row) => row.resume_date === null)).toBe(
+      true,
+    );
+    expect(afterSubscriptions.every((row) => row.email_sender === null)).toBe(
       true,
     );
     expect(
@@ -346,6 +443,67 @@ describe('migration 2', () => {
     `);
 
     expect(() => insert.run('bogus')).toThrow();
+    db.close();
+  });
+});
+
+describe('migration 4', () => {
+  it('upgrades a database at migration 3 keeping its subscriptions', () => {
+    const db = new Database(':memory:');
+    db.exec(MIGRATIONS[0]);
+    db.exec(MIGRATIONS[1]);
+    db.exec(MIGRATIONS[2]);
+    db.pragma('user_version = 3');
+
+    db.prepare(`
+      INSERT INTO subscriptions (
+        id, name, price_cents, cycle, next_date, anchor_day, auto_renews,
+        reminder_days, category, notes, status, resume_date, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      3,
+      'Streamly',
+      1599,
+      'monthly',
+      '2026-12-10',
+      10,
+      1,
+      3,
+      'Streaming',
+      'keep me',
+      'active',
+      '2027-01-10',
+      '2026-11-01T00:00:00.000Z',
+      '2026-11-02T00:00:00.000Z',
+    );
+
+    const before = db
+      .prepare('SELECT * FROM subscriptions ORDER BY id')
+      .all() as Array<Record<string, unknown>>;
+
+    migrate(db);
+
+    expect(MIGRATIONS.length).toBe(4);
+    expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
+
+    const after = db
+      .prepare('SELECT * FROM subscriptions ORDER BY id')
+      .all() as Array<Record<string, unknown>>;
+    expect(
+      after.map((row) => {
+        const { email_sender: _emailSender, ...rest } = row;
+        return rest;
+      }),
+    ).toEqual(before);
+    expect(after.every((row) => row.email_sender === null)).toBe(true);
+
+    const tables = (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all() as { name: string }[]
+    ).map((row) => row.name);
+    expect(tables).toContain('imported_emails');
+    expect(tables).toContain('findings');
     db.close();
   });
 });

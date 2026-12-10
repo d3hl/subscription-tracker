@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { createSessionStore } from '../../src/auth/sessions.js';
+import { MIGRATIONS } from '../../src/db/migrations.js';
 import { openDb } from '../../src/db/open.js';
 import { createRepo } from '../../src/db/repo.js';
 
@@ -22,7 +23,7 @@ describe('session store', () => {
   it('migration_3', () => {
     const db = openDb(':memory:');
 
-    expect(db.pragma('user_version', { simple: true })).toBe(3);
+    expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
     const columns = (
       db.prepare('PRAGMA table_info(sessions)').all() as { name: string }[]
     ).map((column) => column.name);

@@ -6,11 +6,22 @@ import type {
   Status,
   Subscription,
 } from '../domain/types.js';
+import { createImportStore } from './imports.js';
 
 export type SubscriptionInput = Omit<
   Subscription,
-  'id' | 'createdAt' | 'updatedAt' | 'anchorDay' | 'status' | 'resumeDate'
-> & { status?: Status; resumeDate?: string | null };
+  | 'id'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'anchorDay'
+  | 'status'
+  | 'resumeDate'
+  | 'emailSender'
+> & {
+  status?: Status;
+  resumeDate?: string | null;
+  emailSender?: string | null;
+};
 
 export interface Repo {
   list(): Subscription[];
@@ -41,6 +52,7 @@ interface SubscriptionRow {
   notes: string | null;
   status: string;
   resume_date: string | null;
+  email_sender: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -59,6 +71,7 @@ function toSubscription(row: SubscriptionRow): Subscription {
     notes: row.notes,
     status: row.status as Status,
     resumeDate: row.resume_date,
+    emailSender: row.email_sender,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -69,6 +82,8 @@ function anchorDayOf(nextDate: string): number {
 }
 
 export function createRepo(db: Database.Database): Repo {
+  const imports = createImportStore(db);
+
   const selectAll = db.prepare(
     'SELECT * FROM subscriptions ORDER BY next_date, name',
   );
@@ -77,15 +92,16 @@ export function createRepo(db: Database.Database): Repo {
   const insert = db.prepare(`
     INSERT INTO subscriptions (
       name, price_cents, cycle, next_date, anchor_day, auto_renews,
-      reminder_days, category, notes, status, resume_date, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      reminder_days, category, notes, status, resume_date, email_sender,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const updateRow = db.prepare(`
     UPDATE subscriptions SET
       name = ?, price_cents = ?, cycle = ?, next_date = ?, anchor_day = ?,
       auto_renews = ?, reminder_days = ?, category = ?, notes = ?, status = ?,
-      resume_date = ?, updated_at = ?
+      resume_date = ?, email_sender = ?, updated_at = ?
     WHERE id = ?
   `);
 
@@ -96,6 +112,7 @@ export function createRepo(db: Database.Database): Repo {
     'DELETE FROM subscriptions WHERE id = ?',
   );
   const deleteOne = db.transaction((id: number) => {
+    imports.dismissForSubscription(id, new Date().toISOString());
     deleteReminders.run(id);
     deleteSubscription.run(id);
   });
@@ -156,6 +173,7 @@ export function createRepo(db: Database.Database): Repo {
         input.notes,
         input.status ?? 'active',
         input.resumeDate ?? null,
+        input.emailSender ?? null,
         now,
         now,
       );
@@ -185,6 +203,9 @@ export function createRepo(db: Database.Database): Repo {
         input.notes,
         input.status ?? existing.status,
         input.resumeDate ?? null,
+        input.emailSender === undefined
+          ? existing.emailSender
+          : input.emailSender,
         new Date().toISOString(),
         id,
       );
