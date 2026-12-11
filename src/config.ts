@@ -8,12 +8,28 @@ export interface SmtpConfig {
   to: string;
 }
 
+export interface ImportConfig {
+  imap: {
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    pass: string;
+    mailbox: string;
+    doneFolder: string;
+    failedFolder: string;
+  };
+  apiKey: string;
+  model: string;
+}
+
 export interface Config {
   host: string;
   port: number;
   notifier: 'notify-send' | 'email';
   smtp: SmtpConfig | null;
   publicUrl: string;
+  import: ImportConfig | null;
 }
 
 export class ConfigError extends Error {
@@ -78,6 +94,52 @@ function readPublicUrl(env: NodeJS.ProcessEnv): string {
   }
 
   return url.origin;
+}
+
+function readImport(env: NodeJS.ProcessEnv): ImportConfig | null {
+  const required = [
+    'SUBTRACK_IMAP_HOST',
+    'SUBTRACK_IMAP_USER',
+    'SUBTRACK_IMAP_PASS',
+    'SUBTRACK_ANTHROPIC_API_KEY',
+  ];
+  const values = required.map((key) => read(env, key));
+  const missingNames = required.filter((_, index) => values[index] === null);
+
+  if (missingNames.length === required.length) {
+    return null;
+  }
+  if (missingNames.length > 0) {
+    throw new ConfigError(
+      'Email import needs all of ' +
+        required.join(', ') +
+        '; missing: ' +
+        missingNames.join(', '),
+    );
+  }
+
+  const port = readPort(env, 'SUBTRACK_IMAP_PORT', 993);
+  const secureRaw = read(env, 'SUBTRACK_IMAP_SECURE') ?? 'true';
+  if (secureRaw !== 'true' && secureRaw !== 'false') {
+    throw new ConfigError(
+      "SUBTRACK_IMAP_SECURE must be either 'true' or 'false'",
+    );
+  }
+
+  return {
+    imap: {
+      host: values[0]!,
+      port,
+      secure: secureRaw === 'true',
+      user: values[1]!,
+      pass: values[2]!,
+      mailbox: read(env, 'SUBTRACK_IMAP_MAILBOX') ?? 'INBOX',
+      doneFolder: read(env, 'SUBTRACK_IMAP_DONE') ?? 'subtrack/processed',
+      failedFolder: 'subtrack/failed',
+    },
+    apiKey: values[3]!,
+    model: read(env, 'SUBTRACK_IMPORT_MODEL') ?? 'claude-haiku-5-5',
+  };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -153,5 +215,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     notifier,
     smtp,
     publicUrl: readPublicUrl(env),
+    import: readImport(env),
   };
 }

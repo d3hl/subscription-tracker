@@ -37,8 +37,50 @@ export interface Subscription {
   notes: string | null;
   status: Status;
   resumeDate: string | null;
+  emailSender: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export type EmailStatus = 'received' | 'read' | 'failed';
+
+export type FindingKind = 'price_change' | 'new_subscription';
+
+export type FindingState = 'open' | 'accepted' | 'dismissed';
+
+export interface ImportedEmail {
+  id: number;
+  messageId: string;
+  sender: string | null;
+  senderDomain: string | null;
+  subject: string;
+  receivedAt: string;
+  status: EmailStatus;
+  attempts: number;
+  text: string | null;
+  extractionJson: string | null;
+  error: string | null;
+}
+
+export interface Finding {
+  id: number;
+  emailId: number;
+  previousEmailId: number | null;
+  subscriptionId: number | null;
+  targetKey: string;
+  kind: FindingKind;
+  service: string;
+  amountCents: number | null;
+  currency: string | null;
+  cycle: Cycle | null;
+  effectiveDate: string | null;
+  lowConfidence: boolean;
+  cycleDiffers: boolean;
+  currencyDiffers: boolean;
+  state: FindingState;
+  notifiedAt: string | null;
+  createdAt: string;
+  decidedAt: string | null;
 }
 
 export interface Settings {

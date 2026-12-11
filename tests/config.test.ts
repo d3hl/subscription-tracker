@@ -36,6 +36,7 @@ describe('loadConfig', () => {
       notifier: 'notify-send',
       smtp: null,
       publicUrl: PUBLIC_URL,
+      import: null,
     });
   });
 
@@ -141,6 +142,102 @@ describe('loadConfig', () => {
       for (const value of suppliedValues) {
         expect(text).not.toContain(value);
       }
+    }
+  });
+
+  it('config_import_off', () => {
+    expect(loadConfig(env()).import).toBeNull();
+  });
+
+  it('config_import_partial', () => {
+    const hostOnly = env({ SUBTRACK_IMAP_HOST: 'imap.example.test' });
+    expect(() => loadConfig(hostOnly)).toThrow(ConfigError);
+    const hostMessage = messageOf(hostOnly);
+    expect(hostMessage).toContain('SUBTRACK_IMAP_USER');
+    expect(hostMessage).toContain('SUBTRACK_IMAP_PASS');
+    expect(hostMessage).toContain('SUBTRACK_ANTHROPIC_API_KEY');
+    expect(hostMessage).not.toContain('imap.example.test');
+
+    const secretsOnly = env({
+      SUBTRACK_IMAP_PASS: 'secret-pass-value',
+      SUBTRACK_ANTHROPIC_API_KEY: 'fake-key-value',
+    });
+    expect(() => loadConfig(secretsOnly)).toThrow(ConfigError);
+    const secretsMessage = messageOf(secretsOnly);
+    expect(secretsMessage).toContain('SUBTRACK_IMAP_HOST');
+    expect(secretsMessage).toContain('SUBTRACK_IMAP_USER');
+    expect(secretsMessage).not.toContain('secret-pass-value');
+    expect(secretsMessage).not.toContain('fake-key-value');
+  });
+
+  it('config_import_full', () => {
+    const config = loadConfig(
+      env({
+        SUBTRACK_IMAP_HOST: 'imap.example.test',
+        SUBTRACK_IMAP_USER: 'receipts@example.test',
+        SUBTRACK_IMAP_PASS: 'fake-pass',
+        SUBTRACK_ANTHROPIC_API_KEY: 'fake-key',
+      }),
+    );
+
+    expect(config.import).toEqual({
+      imap: {
+        host: 'imap.example.test',
+        port: 993,
+        secure: true,
+        user: 'receipts@example.test',
+        pass: 'fake-pass',
+        mailbox: 'INBOX',
+        doneFolder: 'subtrack/processed',
+        failedFolder: 'subtrack/failed',
+      },
+      apiKey: 'fake-key',
+      model: 'claude-haiku-5-5',
+    });
+
+    const overridden = loadConfig(
+      env({
+        SUBTRACK_IMAP_HOST: 'imap.example.test',
+        SUBTRACK_IMAP_USER: 'receipts@example.test',
+        SUBTRACK_IMAP_PASS: 'fake-pass',
+        SUBTRACK_ANTHROPIC_API_KEY: 'fake-key',
+        SUBTRACK_IMAP_PORT: '143',
+        SUBTRACK_IMAP_SECURE: 'false',
+        SUBTRACK_IMAP_MAILBOX: 'Receipts',
+        SUBTRACK_IMAP_DONE: 'done',
+        SUBTRACK_IMPORT_MODEL: 'claude-sonnet-5-5',
+      }),
+    );
+
+    expect(overridden.import).toEqual({
+      imap: {
+        host: 'imap.example.test',
+        port: 143,
+        secure: false,
+        user: 'receipts@example.test',
+        pass: 'fake-pass',
+        mailbox: 'Receipts',
+        doneFolder: 'done',
+        failedFolder: 'subtrack/failed',
+      },
+      apiKey: 'fake-key',
+      model: 'claude-sonnet-5-5',
+    });
+
+    const importEnv = (extra: NodeJS.ProcessEnv) =>
+      env({
+        SUBTRACK_IMAP_HOST: 'imap.example.test',
+        SUBTRACK_IMAP_USER: 'receipts@example.test',
+        SUBTRACK_IMAP_PASS: 'fake-pass',
+        SUBTRACK_ANTHROPIC_API_KEY: 'fake-key',
+        ...extra,
+      });
+
+    for (const bad of [
+      importEnv({ SUBTRACK_IMAP_SECURE: 'yes' }),
+      importEnv({ SUBTRACK_IMAP_PORT: '0' }),
+    ]) {
+      expect(() => loadConfig(bad)).toThrow(ConfigError);
     }
   });
 
