@@ -1,6 +1,6 @@
 # Decisions, failed attempts and session handoffs
 
-Selective history only. current.md governs present work; Beads owns task status.
+Historical decisions and handoffs. See AGENTS.md for current instructions.
 Use the next unused ID, date entries, link evidence and keep raw logs out of this file.
 Never copy credentials or private issue dumps. Supersede decisions explicitly.
 
