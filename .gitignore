@@ -1,3 +1,9 @@
 node_modules
 dist
 *.db
+
+# Local Beads data can remain in clones created before the handover.
+.beads/
+.dolt/
+.beads-credential-key
+*.gate.lock*
