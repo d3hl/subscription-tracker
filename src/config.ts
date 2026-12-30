@@ -126,6 +126,18 @@ function readImport(env: NodeJS.ProcessEnv): ImportConfig | null {
     );
   }
 
+  const mailbox = read(env, 'SUBTRACK_IMAP_MAILBOX') ?? 'subtrack/inbox';
+  const normalizedMailbox = mailbox.toLowerCase();
+  if (
+    normalizedMailbox === 'inbox' ||
+    normalizedMailbox.startsWith('[gmail]') ||
+    normalizedMailbox.startsWith('[google mail]')
+  ) {
+    throw new ConfigError(
+      'SUBTRACK_IMAP_MAILBOX must be a dedicated label, not the whole mailbox or a Gmail system folder',
+    );
+  }
+
   return {
     imap: {
       host: values[0]!,
@@ -133,7 +145,7 @@ function readImport(env: NodeJS.ProcessEnv): ImportConfig | null {
       secure: secureRaw === 'true',
       user: values[1]!,
       pass: values[2]!,
-      mailbox: read(env, 'SUBTRACK_IMAP_MAILBOX') ?? 'INBOX',
+      mailbox,
       doneFolder: read(env, 'SUBTRACK_IMAP_DONE') ?? 'subtrack/processed',
       failedFolder: 'subtrack/failed',
     },

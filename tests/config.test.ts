@@ -187,7 +187,7 @@ describe('loadConfig', () => {
         secure: true,
         user: 'receipts@example.test',
         pass: 'fake-pass',
-        mailbox: 'INBOX',
+        mailbox: 'subtrack/inbox',
         doneFolder: 'subtrack/processed',
         failedFolder: 'subtrack/failed',
       },
@@ -238,6 +238,40 @@ describe('loadConfig', () => {
       importEnv({ SUBTRACK_IMAP_PORT: '0' }),
     ]) {
       expect(() => loadConfig(bad)).toThrow(ConfigError);
+    }
+  });
+
+  it('config_import_rejects_whole_mailbox', () => {
+    const importEnv = (mailbox: string) =>
+      env({
+        SUBTRACK_IMAP_HOST: 'imap.secret-host.example.test',
+        SUBTRACK_IMAP_USER: 'secret-user@example.test',
+        SUBTRACK_IMAP_PASS: 'secret-pass-value',
+        SUBTRACK_ANTHROPIC_API_KEY: 'secret-key-value',
+        SUBTRACK_IMAP_MAILBOX: mailbox,
+      });
+
+    for (const mailbox of [
+      'INBOX',
+      'inbox',
+      'InBoX',
+      '[Gmail]/All Mail',
+      '[gmail]/all mail',
+      '[Google Mail]/All Mail',
+      '[google mail]/all mail',
+    ]) {
+      const bad = importEnv(mailbox);
+      expect(() => loadConfig(bad)).toThrow(ConfigError);
+      const message = messageOf(bad);
+      expect(message).toContain('SUBTRACK_IMAP_MAILBOX');
+      for (const value of [
+        'imap.secret-host.example.test',
+        'secret-user@example.test',
+        'secret-pass-value',
+        'secret-key-value',
+      ]) {
+        expect(message).not.toContain(value);
+      }
     }
   });
 
