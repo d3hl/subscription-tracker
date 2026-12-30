@@ -49,6 +49,22 @@ const HTML_RECEIPT = [
   '',
 ].join('\r\n');
 
+const STYLED_HTML_RECEIPT = [
+  'From: StreamBox <billing@streambox.example.test>',
+  'To: receipts@example.test',
+  'Subject: Your StreamBox receipt',
+  'Date: Thu, 03 Dec 2026 10:00:00 +0000',
+  'Message-ID: <receipt-styled-html@streambox.example.test>',
+  'MIME-Version: 1.0',
+  'Content-Type: text/html; charset=utf-8',
+  '',
+  '<html><body>',
+  '  <div>Total due &euro;12<sup>.49</sup></div>',
+  '  <div>First line<br style="clear:both">Second line</div>',
+  '</body></html>',
+  '',
+].join('\r\n');
+
 const MULTIPART_RECEIPT = [
   'From: StreamBox <billing@streambox.example.test>',
   'To: receipts@example.test',
@@ -140,6 +156,20 @@ describe('parseEmail', () => {
     );
     expect(lines).toContain('Plan Standard');
     expect(lines).toContain('Amount €12.49 $');
+  });
+
+  it('keeps styled cents whole and breaks at attributed br tags', async () => {
+    const parsed = await parseEmail(
+      Buffer.from(STYLED_HTML_RECEIPT),
+      OWN_DOMAINS,
+    );
+    const lines = parsed.text.split('\n');
+
+    expect(lines).toContain('Total due €12.49');
+    expect(lines).toContain('First line');
+    expect(lines).toContain('Second line');
+    expect(parsed.text).not.toContain('€12 .49');
+    expect(parsed.text).not.toContain('First line Second line');
   });
 
   it('prefers the plain-text part over HTML', async () => {

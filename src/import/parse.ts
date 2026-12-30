@@ -72,12 +72,16 @@ function htmlToText(html: string): string {
     .replace(/<(head|style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
 
   const withBreaks = withoutHiddenParts
-    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<br\b[^>]*>/gi, '\n')
     .replace(
       /<\/?(?:p|div|tr|li|h[1-6]|table|thead|tbody|tfoot|section|article|header|footer|blockquote|pre|ul|ol|dl|dt|dd)\b[^>]*>/gi,
       '\n',
     )
     .replace(/<\/?(?:td|th)\b[^>]*>/gi, ' ')
+    .replace(
+      /<\/?(?:sup|sub|span|b|strong|i|em|u|small|font|a)\b[^>]*>/gi,
+      '',
+    )
     .replace(/<[^>]*>/g, ' ');
 
   const decoded = decodeEntities(withBreaks).replace(/\u00a0/g, ' ');
