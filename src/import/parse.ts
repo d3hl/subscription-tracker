@@ -66,24 +66,539 @@ function decodeEntities(text: string): string {
   );
 }
 
+const BLOCK_TAG_NAMES = new Set([
+  'p',
+  'div',
+  'tr',
+  'li',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'blockquote',
+  'pre',
+  'ul',
+  'ol',
+  'dl',
+  'dt',
+  'dd',
+]);
+
+const CELL_TAG_NAMES = new Set(['td', 'th']);
+
+const INLINE_TAG_NAMES = new Set([
+  'sup',
+  'sub',
+  'span',
+  'b',
+  'strong',
+  'i',
+  'em',
+  'u',
+  'small',
+  'font',
+  'a',
+]);
+
+const HEAD_TAG_NAMES = new Set([
+  'base',
+  'basefont',
+  'bgsound',
+  'head',
+  'link',
+  'meta',
+  'noframes',
+  'noscript',
+  'script',
+  'style',
+  'template',
+  'title',
+]);
+
+const WHITESPACE_CHAR = /\s/;
+const NON_WHITESPACE = /\S/;
+
+interface TagInfo {
+  closing: boolean;
+  name: string;
+  nameEnd: number;
+}
+
+function readTag(raw: string): TagInfo {
+  const closing = raw.startsWith('/');
+  const start = closing ? 1 : 0;
+  let end = start;
+  while (end < raw.length) {
+    const code = raw.charCodeAt(end);
+    const isWordChar =
+      (code >= 48 && code <= 57) ||
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      code === 95;
+    if (!isWordChar) {
+      break;
+    }
+    end++;
+  }
+  return {
+    closing,
+    name: raw.slice(start, end).toLowerCase(),
+    nameEnd: end,
+  };
+}
+
+function styleHasDisplayBlock(style: string): boolean {
+  let i = 0;
+  while (i <= style.length) {
+    let end = i;
+    while (end < style.length && style[end] !== ';') {
+      end++;
+    }
+    let colon = i;
+    while (colon < end && style[colon] !== ':') {
+      colon++;
+    }
+    if (colon < end) {
+      const property = style.slice(i, colon).trim().toLowerCase();
+      if (property === 'display') {
+        const value = style.slice(colon + 1, end).trim().toLowerCase();
+        if (value === 'block' || /^block\s*!\s*important$/.test(value)) {
+          return true;
+        }
+      }
+    }
+    if (end >= style.length) {
+      break;
+    }
+    i = end + 1;
+  }
+  return false;
+}
+
+function hasBlockDisplayStyle(raw: string, start: number): boolean {
+  let i = start;
+  while (i < raw.length) {
+    while (i < raw.length && WHITESPACE_CHAR.test(raw[i]!)) {
+      i++;
+    }
+    if (i >= raw.length) {
+      break;
+    }
+    if (raw[i] === '/') {
+      i++;
+      continue;
+    }
+    const nameStart = i;
+    while (i < raw.length) {
+      const ch = raw[i]!;
+      if (WHITESPACE_CHAR.test(ch) || ch === '=' || ch === '/' || ch === '>') {
+        break;
+      }
+      i++;
+    }
+    if (i === nameStart) {
+      i++;
+      continue;
+    }
+    const attrName = raw.slice(nameStart, i).toLowerCase();
+    while (i < raw.length && WHITESPACE_CHAR.test(raw[i]!)) {
+      i++;
+    }
+    let value = '';
+    if (i < raw.length && raw[i] === '=') {
+      i++;
+      while (i < raw.length && WHITESPACE_CHAR.test(raw[i]!)) {
+        i++;
+      }
+      if (i < raw.length && (raw[i] === '"' || raw[i] === "'")) {
+        const quote = raw[i]!;
+        i++;
+        const valueStart = i;
+        while (i < raw.length && raw[i] !== quote) {
+          i++;
+        }
+        value = raw.slice(valueStart, i);
+        if (i < raw.length) {
+          i++;
+        }
+      } else {
+        const valueStart = i;
+        while (i < raw.length && !WHITESPACE_CHAR.test(raw[i]!)) {
+          i++;
+        }
+        value = raw.slice(valueStart, i);
+      }
+    }
+    if (attrName === 'style' && styleHasDisplayBlock(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function asciiLowerCode(code: number): number {
+  return code >= 65 && code <= 90 ? code + 32 : code;
+}
+
+function tagNameMatchesAt(html: string, pos: number, name: string): boolean {
+  if (pos + name.length > html.length) {
+    return false;
+  }
+  for (let k = 0; k < name.length; k++) {
+    if (asciiLowerCode(html.charCodeAt(pos + k)) !== name.charCodeAt(k)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function findClosingTag(html: string, name: string, from: number): number {
+  let pos = from;
+  while (pos < html.length) {
+    const lt = html.indexOf('</', pos);
+    if (lt === -1) {
+      return -1;
+    }
+    if (tagNameMatchesAt(html, lt + 2, name)) {
+      let end = lt + 2 + name.length;
+      while (end < html.length && WHITESPACE_CHAR.test(html[end]!)) {
+        end++;
+      }
+      if (end < html.length && html[end] === '>') {
+        return end + 1;
+      }
+    }
+    pos = lt + 2;
+  }
+  return -1;
+}
+
+function isMarkupStart(html: string, index: number): boolean {
+  if (index >= html.length) {
+    return false;
+  }
+  const code = html.charCodeAt(index);
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 33 ||
+    code === 47 ||
+    code === 63
+  );
+}
+
+interface TagScanState {
+  quoteScanning: boolean;
+}
+
+const TAG_NAME_STATE = 0;
+const BEFORE_ATTR_NAME_STATE = 1;
+const ATTR_NAME_STATE = 2;
+const AFTER_ATTR_NAME_STATE = 3;
+const BEFORE_ATTR_VALUE_STATE = 4;
+const QUOTED_VALUE_STATE = 5;
+const UNQUOTED_VALUE_STATE = 6;
+
+function findTagEnd(html: string, from: number, scan: TagScanState): number {
+  if (!scan.quoteScanning) {
+    return html.indexOf('>', from);
+  }
+  let state = TAG_NAME_STATE;
+  let quote = '';
+  let firstGt = -1;
+  for (let i = from; i < html.length; i++) {
+    const ch = html[i]!;
+    if (ch === '>' && firstGt === -1) {
+      firstGt = i;
+    }
+    switch (state) {
+      case TAG_NAME_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (ch === '/' || WHITESPACE_CHAR.test(ch)) {
+          state = BEFORE_ATTR_NAME_STATE;
+        }
+        break;
+      case BEFORE_ATTR_NAME_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (ch !== '/' && !WHITESPACE_CHAR.test(ch)) {
+          state = ATTR_NAME_STATE;
+        }
+        break;
+      case ATTR_NAME_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (ch === '=') {
+          state = BEFORE_ATTR_VALUE_STATE;
+        } else if (ch === '/') {
+          state = BEFORE_ATTR_NAME_STATE;
+        } else if (WHITESPACE_CHAR.test(ch)) {
+          state = AFTER_ATTR_NAME_STATE;
+        }
+        break;
+      case AFTER_ATTR_NAME_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (ch === '=') {
+          state = BEFORE_ATTR_VALUE_STATE;
+        } else if (ch === '/') {
+          state = BEFORE_ATTR_NAME_STATE;
+        } else if (!WHITESPACE_CHAR.test(ch)) {
+          state = ATTR_NAME_STATE;
+        }
+        break;
+      case BEFORE_ATTR_VALUE_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (WHITESPACE_CHAR.test(ch)) {
+          break;
+        }
+        if (ch === '"' || ch === "'") {
+          quote = ch;
+          state = QUOTED_VALUE_STATE;
+          break;
+        }
+        state = UNQUOTED_VALUE_STATE;
+        break;
+      case QUOTED_VALUE_STATE:
+        if (ch === quote) {
+          state = BEFORE_ATTR_NAME_STATE;
+        }
+        break;
+      case UNQUOTED_VALUE_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (WHITESPACE_CHAR.test(ch)) {
+          state = BEFORE_ATTR_NAME_STATE;
+        }
+        break;
+    }
+  }
+  scan.quoteScanning = false;
+  return firstGt;
+}
+
+function findTemplateClose(
+  html: string,
+  from: number,
+  scan: TagScanState,
+): number {
+  let depth = 1;
+  let i = from;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      return -1;
+    }
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      if (end === -1) {
+        return -1;
+      }
+      i = end + 3;
+      continue;
+    }
+    if (!isMarkupStart(html, lt + 1)) {
+      i = lt + 1;
+      continue;
+    }
+    const gt = findTagEnd(html, lt + 1, scan);
+    if (gt === -1) {
+      return -1;
+    }
+    const tag = readTag(html.slice(lt + 1, gt));
+    if (tag.name === 'template') {
+      if (tag.closing) {
+        depth--;
+        if (depth === 0) {
+          return gt + 1;
+        }
+      } else {
+        depth++;
+      }
+    }
+    i = gt + 1;
+  }
+  return -1;
+}
+
 function htmlToText(html: string): string {
-  const withoutHiddenParts = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(head|style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+  const pieces: string[] = [];
+  const inlineStacks = new Map<string, boolean[]>();
+  const scan: TagScanState = { quoteScanning: true };
+  let i = 0;
+  let inHead = false;
+  let templatesEnabled = true;
 
-  const withBreaks = withoutHiddenParts
-    .replace(/<br\b[^>]*>/gi, '\n')
-    .replace(
-      /<\/?(?:p|div|tr|li|h[1-6]|table|thead|tbody|tfoot|section|article|header|footer|blockquote|pre|ul|ol|dl|dt|dd)\b[^>]*>/gi,
-      '\n',
-    )
-    .replace(/<\/?(?:td|th)\b[^>]*>/gi, ' ')
-    .replace(
-      /<\/?(?:sup|sub|span|b|strong|i|em|u|small|font|a)\b[^>]*>/gi,
-      '',
-    )
-    .replace(/<[^>]*>/g, ' ');
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      const rest = html.slice(i);
+      if (!inHead) {
+        pieces.push(rest);
+      } else if (NON_WHITESPACE.test(rest)) {
+        inHead = false;
+        pieces.push(rest);
+      }
+      break;
+    }
+    if (lt > i) {
+      const text = html.slice(i, lt);
+      if (!inHead) {
+        pieces.push(text);
+      } else if (NON_WHITESPACE.test(text)) {
+        inHead = false;
+        pieces.push(text);
+      }
+      i = lt;
+    }
 
+    if (html.startsWith('<!--', i)) {
+      if (!inHead) {
+        pieces.push(' ');
+      }
+      const end = html.indexOf('-->', i + 4);
+      if (end === -1) {
+        break;
+      }
+      i = end + 3;
+      continue;
+    }
+
+    if (!isMarkupStart(html, i + 1)) {
+      inHead = false;
+      pieces.push('<');
+      i++;
+      continue;
+    }
+
+    const gt = findTagEnd(html, i + 1, scan);
+    if (gt === -1) {
+      const rest = html.slice(i);
+      if (!inHead) {
+        pieces.push(rest);
+      } else if (NON_WHITESPACE.test(rest)) {
+        inHead = false;
+        pieces.push(rest);
+      }
+      break;
+    }
+
+    const raw = html.slice(i + 1, gt);
+    const tag = readTag(raw);
+    i = gt + 1;
+
+    if (tag.name === '') {
+      if (!inHead) {
+        pieces.push(' ');
+      }
+      continue;
+    }
+
+    if (inHead) {
+      if (tag.closing && tag.name === 'head') {
+        inHead = false;
+        continue;
+      }
+      if (!tag.closing && HEAD_TAG_NAMES.has(tag.name)) {
+        if (tag.name === 'template') {
+          if (templatesEnabled) {
+            const closeEnd = findTemplateClose(html, i, scan);
+            if (closeEnd === -1) {
+              templatesEnabled = false;
+            } else {
+              i = closeEnd;
+            }
+          }
+        } else if (
+          tag.name === 'style' ||
+          tag.name === 'script' ||
+          tag.name === 'title'
+        ) {
+          const closeEnd = findClosingTag(html, tag.name, i);
+          if (closeEnd === -1) {
+            i = html.length;
+            break;
+          }
+          i = closeEnd;
+        }
+        continue;
+      }
+      if (tag.closing && HEAD_TAG_NAMES.has(tag.name)) {
+        continue;
+      }
+      inHead = false;
+    }
+
+    if (!tag.closing && tag.name === 'head') {
+      inHead = true;
+      pieces.push(' ');
+      continue;
+    }
+
+    if (!tag.closing && (tag.name === 'style' || tag.name === 'script')) {
+      pieces.push(' ');
+      const closeEnd = findClosingTag(html, tag.name, i);
+      if (closeEnd === -1) {
+        break;
+      }
+      i = closeEnd;
+      continue;
+    }
+
+    if (tag.name === 'br' && !tag.closing) {
+      pieces.push('\n');
+      continue;
+    }
+    if (BLOCK_TAG_NAMES.has(tag.name)) {
+      pieces.push('\n');
+      continue;
+    }
+    if (CELL_TAG_NAMES.has(tag.name)) {
+      pieces.push(' ');
+      continue;
+    }
+    if (INLINE_TAG_NAMES.has(tag.name)) {
+      if (tag.closing) {
+        const stack = inlineStacks.get(tag.name);
+        if (stack?.pop() === true) {
+          pieces.push('\n');
+        }
+      } else {
+        const block = hasBlockDisplayStyle(raw, tag.nameEnd);
+        let stack = inlineStacks.get(tag.name);
+        if (stack === undefined) {
+          stack = [];
+          inlineStacks.set(tag.name, stack);
+        }
+        stack.push(block);
+        if (block) {
+          pieces.push('\n');
+        }
+      }
+      continue;
+    }
+    pieces.push(' ');
+  }
+
+  const withBreaks = pieces.join('');
   const decoded = decodeEntities(withBreaks).replace(/\u00a0/g, ' ');
 
   return decoded
@@ -123,6 +638,41 @@ function addressesOf(value: Address | Address[] | undefined): string[] {
   return addresses;
 }
 
+function angleAddressOf(value: string): string | null {
+  let i = 0;
+  while (i < value.length) {
+    if (value.charCodeAt(i) !== 60) {
+      i++;
+      continue;
+    }
+    const start = i + 1;
+    if (start >= value.length) {
+      return null;
+    }
+    const next = value.charCodeAt(start);
+    if (next === 60 || next === 62) {
+      i = start;
+      continue;
+    }
+    let end = start;
+    while (end < value.length) {
+      const code = value.charCodeAt(end);
+      if (code === 62) {
+        return value.slice(start, end);
+      }
+      if (code === 60) {
+        break;
+      }
+      end++;
+    }
+    if (end >= value.length) {
+      return null;
+    }
+    i = end;
+  }
+  return null;
+}
+
 function domainOf(value: string | undefined): string | null {
   if (!value) {
     return null;
@@ -133,9 +683,9 @@ function domainOf(value: string | undefined): string | null {
     return null;
   }
 
-  const angle = address.match(/<([^<>]+)>/);
-  if (angle) {
-    address = angle[1]!.trim();
+  const angle = angleAddressOf(address);
+  if (angle !== null) {
+    address = angle.trim();
   }
 
   const at = address.lastIndexOf('@');
@@ -143,11 +693,26 @@ function domainOf(value: string | undefined): string | null {
     return null;
   }
 
-  const domain = address
-    .slice(at + 1)
-    .trim()
-    .toLowerCase()
-    .replace(/[).,;:>]+$/, '');
+  let domain = address.slice(at + 1).trim().toLowerCase();
+  let end = domain.length;
+  while (end > 0) {
+    const code = domain.charCodeAt(end - 1);
+    if (
+      code === 41 ||
+      code === 46 ||
+      code === 44 ||
+      code === 59 ||
+      code === 58 ||
+      code === 62
+    ) {
+      end--;
+    } else {
+      break;
+    }
+  }
+  if (end !== domain.length) {
+    domain = domain.slice(0, end);
+  }
 
   if (domain === '' || /[\s<>@]/.test(domain)) {
     return null;
@@ -228,7 +793,9 @@ export async function parseEmail(
   const from = fromAddresses[0] ?? null;
   const replyTo = addressesOf(email.replyTo);
   const htmlText = typeof email.html === 'string' ? htmlToText(email.html) : '';
-  const fullText = email.text !== undefined ? email.text : htmlText;
+  const plainText = typeof email.text === 'string' ? email.text : undefined;
+  const fullText =
+    plainText !== undefined && plainText.trim() !== '' ? plainText : htmlText;
 
   const rawMessageId = email.messageId?.trim();
   const messageId =
