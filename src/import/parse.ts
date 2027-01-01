@@ -297,9 +297,8 @@ function isMarkupStart(html: string, index: number): boolean {
   );
 }
 
-interface QuoteBounds {
-  double: number;
-  single: number;
+interface TagScanState {
+  quoteScanning: boolean;
 }
 
 const TAG_NAME_STATE = 0;
@@ -310,11 +309,18 @@ const BEFORE_ATTR_VALUE_STATE = 4;
 const QUOTED_VALUE_STATE = 5;
 const UNQUOTED_VALUE_STATE = 6;
 
-function findTagEnd(html: string, from: number, quotes: QuoteBounds): number {
+function findTagEnd(html: string, from: number, scan: TagScanState): number {
+  if (!scan.quoteScanning) {
+    return html.indexOf('>', from);
+  }
   let state = TAG_NAME_STATE;
   let quote = '';
+  let firstGt = -1;
   for (let i = from; i < html.length; i++) {
     const ch = html[i]!;
+    if (ch === '>' && firstGt === -1) {
+      firstGt = i;
+    }
     switch (state) {
       case TAG_NAME_STATE:
         if (ch === '>') {
@@ -364,9 +370,6 @@ function findTagEnd(html: string, from: number, quotes: QuoteBounds): number {
           break;
         }
         if (ch === '"' || ch === "'") {
-          if (i === (ch === '"' ? quotes.double : quotes.single)) {
-            return -1;
-          }
           quote = ch;
           state = QUOTED_VALUE_STATE;
           break;
@@ -388,13 +391,14 @@ function findTagEnd(html: string, from: number, quotes: QuoteBounds): number {
         break;
     }
   }
-  return -1;
+  scan.quoteScanning = false;
+  return firstGt;
 }
 
 function findTemplateClose(
   html: string,
   from: number,
-  quotes: QuoteBounds,
+  scan: TagScanState,
 ): number {
   let depth = 1;
   let i = from;
@@ -415,12 +419,9 @@ function findTemplateClose(
       i = lt + 1;
       continue;
     }
-    let gt = findTagEnd(html, lt + 1, quotes);
+    const gt = findTagEnd(html, lt + 1, scan);
     if (gt === -1) {
-      gt = html.indexOf('>', lt + 1);
-      if (gt === -1) {
-        return -1;
-      }
+      return -1;
     }
     const tag = readTag(html.slice(lt + 1, gt));
     if (tag.name === 'template') {
@@ -441,10 +442,7 @@ function findTemplateClose(
 function htmlToText(html: string): string {
   const pieces: string[] = [];
   const inlineStacks = new Map<string, boolean[]>();
-  const quotes: QuoteBounds = {
-    double: html.lastIndexOf('"'),
-    single: html.lastIndexOf("'"),
-  };
+  const scan: TagScanState = { quoteScanning: true };
   let i = 0;
   let inHead = false;
   let templatesEnabled = true;
@@ -491,10 +489,7 @@ function htmlToText(html: string): string {
       continue;
     }
 
-    let gt = findTagEnd(html, i + 1, quotes);
-    if (gt === -1) {
-      gt = html.indexOf('>', i + 1);
-    }
+    const gt = findTagEnd(html, i + 1, scan);
     if (gt === -1) {
       const rest = html.slice(i);
       if (!inHead) {
@@ -525,7 +520,7 @@ function htmlToText(html: string): string {
       if (!tag.closing && HEAD_TAG_NAMES.has(tag.name)) {
         if (tag.name === 'template') {
           if (templatesEnabled) {
-            const closeEnd = findTemplateClose(html, i, quotes);
+            const closeEnd = findTemplateClose(html, i, scan);
             if (closeEnd === -1) {
               templatesEnabled = false;
             } else {
