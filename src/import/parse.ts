@@ -302,36 +302,90 @@ interface QuoteBounds {
   single: number;
 }
 
+const TAG_NAME_STATE = 0;
+const BEFORE_ATTR_NAME_STATE = 1;
+const ATTR_NAME_STATE = 2;
+const AFTER_ATTR_NAME_STATE = 3;
+const BEFORE_ATTR_VALUE_STATE = 4;
+const QUOTED_VALUE_STATE = 5;
+const UNQUOTED_VALUE_STATE = 6;
+
 function findTagEnd(html: string, from: number, quotes: QuoteBounds): number {
-  let quote: string | null = null;
-  let afterEquals = false;
+  let state = TAG_NAME_STATE;
+  let quote = '';
   for (let i = from; i < html.length; i++) {
     const ch = html[i]!;
-    if (quote !== null) {
-      if (ch === quote) {
-        quote = null;
-      }
-      continue;
-    }
-    if (afterEquals) {
-      if (ch === '"' || ch === "'") {
-        if (i === (ch === '"' ? quotes.double : quotes.single)) {
-          return -1;
+    switch (state) {
+      case TAG_NAME_STATE:
+        if (ch === '>') {
+          return i;
         }
-        quote = ch;
-        afterEquals = false;
-        continue;
-      }
-      if (!WHITESPACE_CHAR.test(ch)) {
-        afterEquals = false;
-      }
-    }
-    if (ch === '=') {
-      afterEquals = true;
-      continue;
-    }
-    if (ch === '>') {
-      return i;
+        if (ch === '/' || WHITESPACE_CHAR.test(ch)) {
+          state = BEFORE_ATTR_NAME_STATE;
+        }
+        break;
+      case BEFORE_ATTR_NAME_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (ch !== '/' && !WHITESPACE_CHAR.test(ch)) {
+          state = ATTR_NAME_STATE;
+        }
+        break;
+      case ATTR_NAME_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (ch === '=') {
+          state = BEFORE_ATTR_VALUE_STATE;
+        } else if (ch === '/') {
+          state = BEFORE_ATTR_NAME_STATE;
+        } else if (WHITESPACE_CHAR.test(ch)) {
+          state = AFTER_ATTR_NAME_STATE;
+        }
+        break;
+      case AFTER_ATTR_NAME_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (ch === '=') {
+          state = BEFORE_ATTR_VALUE_STATE;
+        } else if (ch === '/') {
+          state = BEFORE_ATTR_NAME_STATE;
+        } else if (!WHITESPACE_CHAR.test(ch)) {
+          state = ATTR_NAME_STATE;
+        }
+        break;
+      case BEFORE_ATTR_VALUE_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (WHITESPACE_CHAR.test(ch)) {
+          break;
+        }
+        if (ch === '"' || ch === "'") {
+          if (i === (ch === '"' ? quotes.double : quotes.single)) {
+            return -1;
+          }
+          quote = ch;
+          state = QUOTED_VALUE_STATE;
+          break;
+        }
+        state = UNQUOTED_VALUE_STATE;
+        break;
+      case QUOTED_VALUE_STATE:
+        if (ch === quote) {
+          state = BEFORE_ATTR_NAME_STATE;
+        }
+        break;
+      case UNQUOTED_VALUE_STATE:
+        if (ch === '>') {
+          return i;
+        }
+        if (WHITESPACE_CHAR.test(ch)) {
+          state = BEFORE_ATTR_NAME_STATE;
+        }
+        break;
     }
   }
   return -1;
