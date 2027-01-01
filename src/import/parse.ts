@@ -66,24 +66,341 @@ function decodeEntities(text: string): string {
   );
 }
 
+const BLOCK_TAG_NAMES = new Set([
+  'p',
+  'div',
+  'tr',
+  'li',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'table',
+  'thead',
+  'tbody',
+  'tfoot',
+  'section',
+  'article',
+  'header',
+  'footer',
+  'blockquote',
+  'pre',
+  'ul',
+  'ol',
+  'dl',
+  'dt',
+  'dd',
+]);
+
+const CELL_TAG_NAMES = new Set(['td', 'th']);
+
+const INLINE_TAG_NAMES = new Set([
+  'sup',
+  'sub',
+  'span',
+  'b',
+  'strong',
+  'i',
+  'em',
+  'u',
+  'small',
+  'font',
+  'a',
+]);
+
+const HEAD_TAG_NAMES = new Set([
+  'base',
+  'basefont',
+  'bgsound',
+  'head',
+  'link',
+  'meta',
+  'noframes',
+  'noscript',
+  'script',
+  'style',
+  'template',
+  'title',
+]);
+
+const WHITESPACE_CHAR = /\s/;
+const NON_WHITESPACE = /\S/;
+
+interface TagInfo {
+  closing: boolean;
+  name: string;
+  nameEnd: number;
+}
+
+function readTag(raw: string): TagInfo {
+  const closing = raw.startsWith('/');
+  const start = closing ? 1 : 0;
+  let end = start;
+  while (end < raw.length) {
+    const code = raw.charCodeAt(end);
+    const isWordChar =
+      (code >= 48 && code <= 57) ||
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      code === 95;
+    if (!isWordChar) {
+      break;
+    }
+    end++;
+  }
+  return {
+    closing,
+    name: raw.slice(start, end).toLowerCase(),
+    nameEnd: end,
+  };
+}
+
+function styleHasDisplayBlock(style: string): boolean {
+  let i = 0;
+  while (i <= style.length) {
+    let end = i;
+    while (end < style.length && style[end] !== ';') {
+      end++;
+    }
+    let colon = i;
+    while (colon < end && style[colon] !== ':') {
+      colon++;
+    }
+    if (colon < end) {
+      const property = style.slice(i, colon).trim().toLowerCase();
+      if (property === 'display') {
+        const value = style.slice(colon + 1, end).trim().toLowerCase();
+        if (value === 'block') {
+          return true;
+        }
+      }
+    }
+    if (end >= style.length) {
+      break;
+    }
+    i = end + 1;
+  }
+  return false;
+}
+
+function hasBlockDisplayStyle(raw: string, start: number): boolean {
+  let i = start;
+  while (i < raw.length) {
+    while (i < raw.length && WHITESPACE_CHAR.test(raw[i]!)) {
+      i++;
+    }
+    if (i >= raw.length) {
+      break;
+    }
+    if (raw[i] === '/') {
+      i++;
+      continue;
+    }
+    const nameStart = i;
+    while (i < raw.length) {
+      const ch = raw[i]!;
+      if (WHITESPACE_CHAR.test(ch) || ch === '=' || ch === '/' || ch === '>') {
+        break;
+      }
+      i++;
+    }
+    if (i === nameStart) {
+      i++;
+      continue;
+    }
+    const attrName = raw.slice(nameStart, i).toLowerCase();
+    while (i < raw.length && WHITESPACE_CHAR.test(raw[i]!)) {
+      i++;
+    }
+    let value = '';
+    if (i < raw.length && raw[i] === '=') {
+      i++;
+      while (i < raw.length && WHITESPACE_CHAR.test(raw[i]!)) {
+        i++;
+      }
+      if (i < raw.length && (raw[i] === '"' || raw[i] === "'")) {
+        const quote = raw[i]!;
+        i++;
+        const valueStart = i;
+        while (i < raw.length && raw[i] !== quote) {
+          i++;
+        }
+        value = raw.slice(valueStart, i);
+        if (i < raw.length) {
+          i++;
+        }
+      } else {
+        const valueStart = i;
+        while (i < raw.length && !WHITESPACE_CHAR.test(raw[i]!)) {
+          i++;
+        }
+        value = raw.slice(valueStart, i);
+      }
+    }
+    if (attrName === 'style' && styleHasDisplayBlock(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function findClosingTag(lower: string, name: string, from: number): number {
+  const needle = `</${name}`;
+  let pos = lower.indexOf(needle, from);
+  while (pos !== -1) {
+    let end = pos + needle.length;
+    while (end < lower.length && WHITESPACE_CHAR.test(lower[end]!)) {
+      end++;
+    }
+    if (end < lower.length && lower[end] === '>') {
+      return end + 1;
+    }
+    pos = lower.indexOf(needle, pos + 1);
+  }
+  return -1;
+}
+
 function htmlToText(html: string): string {
-  const withoutHiddenParts = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(head|style|script)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ');
+  const lower = html.toLowerCase();
+  const pieces: string[] = [];
+  const inlineStacks = new Map<string, boolean[]>();
+  let i = 0;
+  let inHead = false;
 
-  const withBreaks = withoutHiddenParts
-    .replace(/<br\b[^>]*>/gi, '\n')
-    .replace(
-      /<\/?(?:p|div|tr|li|h[1-6]|table|thead|tbody|tfoot|section|article|header|footer|blockquote|pre|ul|ol|dl|dt|dd)\b[^>]*>/gi,
-      '\n',
-    )
-    .replace(/<\/?(?:td|th)\b[^>]*>/gi, ' ')
-    .replace(
-      /<\/?(?:sup|sub|span|b|strong|i|em|u|small|font|a)\b[^>]*>/gi,
-      '',
-    )
-    .replace(/<[^>]*>/g, ' ');
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      const rest = html.slice(i);
+      if (!inHead) {
+        pieces.push(rest);
+      } else if (NON_WHITESPACE.test(rest)) {
+        inHead = false;
+        pieces.push(rest);
+      }
+      break;
+    }
+    if (lt > i) {
+      const text = html.slice(i, lt);
+      if (!inHead) {
+        pieces.push(text);
+      } else if (NON_WHITESPACE.test(text)) {
+        inHead = false;
+        pieces.push(text);
+      }
+      i = lt;
+    }
 
+    if (html.startsWith('<!--', i)) {
+      if (!inHead) {
+        pieces.push(' ');
+      }
+      const end = html.indexOf('-->', i + 4);
+      if (end === -1) {
+        break;
+      }
+      i = end + 3;
+      continue;
+    }
+
+    const gt = html.indexOf('>', i + 1);
+    if (gt === -1) {
+      const rest = html.slice(i);
+      if (!inHead) {
+        pieces.push(rest);
+      } else if (NON_WHITESPACE.test(rest)) {
+        inHead = false;
+        pieces.push(rest);
+      }
+      break;
+    }
+
+    const raw = html.slice(i + 1, gt);
+    const tag = readTag(raw);
+    i = gt + 1;
+
+    if (tag.name === '') {
+      if (!inHead) {
+        pieces.push(' ');
+      }
+      continue;
+    }
+
+    if (inHead) {
+      if (tag.closing && tag.name === 'head') {
+        inHead = false;
+        continue;
+      }
+      if (!tag.closing && HEAD_TAG_NAMES.has(tag.name)) {
+        if (tag.name === 'style' || tag.name === 'script' || tag.name === 'title') {
+          const closeEnd = findClosingTag(lower, tag.name, i);
+          if (closeEnd === -1) {
+            i = html.length;
+            break;
+          }
+          i = closeEnd;
+        }
+        continue;
+      }
+      if (tag.closing && HEAD_TAG_NAMES.has(tag.name)) {
+        continue;
+      }
+      inHead = false;
+    }
+
+    if (!tag.closing && tag.name === 'head') {
+      inHead = true;
+      pieces.push(' ');
+      continue;
+    }
+
+    if (!tag.closing && (tag.name === 'style' || tag.name === 'script')) {
+      pieces.push(' ');
+      const closeEnd = findClosingTag(lower, tag.name, i);
+      if (closeEnd === -1) {
+        break;
+      }
+      i = closeEnd;
+      continue;
+    }
+
+    if (tag.name === 'br' && !tag.closing) {
+      pieces.push('\n');
+      continue;
+    }
+    if (BLOCK_TAG_NAMES.has(tag.name)) {
+      pieces.push('\n');
+      continue;
+    }
+    if (CELL_TAG_NAMES.has(tag.name)) {
+      pieces.push(' ');
+      continue;
+    }
+    if (INLINE_TAG_NAMES.has(tag.name)) {
+      if (tag.closing) {
+        const stack = inlineStacks.get(tag.name);
+        if (stack?.pop() === true) {
+          pieces.push('\n');
+        }
+      } else {
+        const block = hasBlockDisplayStyle(raw, tag.nameEnd);
+        let stack = inlineStacks.get(tag.name);
+        if (stack === undefined) {
+          stack = [];
+          inlineStacks.set(tag.name, stack);
+        }
+        stack.push(block);
+        if (block) {
+          pieces.push('\n');
+        }
+      }
+      continue;
+    }
+    pieces.push(' ');
+  }
+
+  const withBreaks = pieces.join('');
   const decoded = decodeEntities(withBreaks).replace(/\u00a0/g, ' ');
 
   return decoded
@@ -123,6 +440,41 @@ function addressesOf(value: Address | Address[] | undefined): string[] {
   return addresses;
 }
 
+function angleAddressOf(value: string): string | null {
+  let i = 0;
+  while (i < value.length) {
+    if (value.charCodeAt(i) !== 60) {
+      i++;
+      continue;
+    }
+    const start = i + 1;
+    if (start >= value.length) {
+      return null;
+    }
+    const next = value.charCodeAt(start);
+    if (next === 60 || next === 62) {
+      i = start;
+      continue;
+    }
+    let end = start;
+    while (end < value.length) {
+      const code = value.charCodeAt(end);
+      if (code === 62) {
+        return value.slice(start, end);
+      }
+      if (code === 60) {
+        break;
+      }
+      end++;
+    }
+    if (end >= value.length) {
+      return null;
+    }
+    i = end;
+  }
+  return null;
+}
+
 function domainOf(value: string | undefined): string | null {
   if (!value) {
     return null;
@@ -133,9 +485,9 @@ function domainOf(value: string | undefined): string | null {
     return null;
   }
 
-  const angle = address.match(/<([^<>]+)>/);
-  if (angle) {
-    address = angle[1]!.trim();
+  const angle = angleAddressOf(address);
+  if (angle !== null) {
+    address = angle.trim();
   }
 
   const at = address.lastIndexOf('@');
@@ -143,11 +495,26 @@ function domainOf(value: string | undefined): string | null {
     return null;
   }
 
-  const domain = address
-    .slice(at + 1)
-    .trim()
-    .toLowerCase()
-    .replace(/[).,;:>]+$/, '');
+  let domain = address.slice(at + 1).trim().toLowerCase();
+  let end = domain.length;
+  while (end > 0) {
+    const code = domain.charCodeAt(end - 1);
+    if (
+      code === 41 ||
+      code === 46 ||
+      code === 44 ||
+      code === 59 ||
+      code === 58 ||
+      code === 62
+    ) {
+      end--;
+    } else {
+      break;
+    }
+  }
+  if (end !== domain.length) {
+    domain = domain.slice(0, end);
+  }
 
   if (domain === '' || /[\s<>@]/.test(domain)) {
     return null;
@@ -228,7 +595,9 @@ export async function parseEmail(
   const from = fromAddresses[0] ?? null;
   const replyTo = addressesOf(email.replyTo);
   const htmlText = typeof email.html === 'string' ? htmlToText(email.html) : '';
-  const fullText = email.text !== undefined ? email.text : htmlText;
+  const plainText = typeof email.text === 'string' ? email.text : undefined;
+  const fullText =
+    plainText !== undefined && plainText.trim() !== '' ? plainText : htmlText;
 
   const rawMessageId = email.messageId?.trim();
   const messageId =
