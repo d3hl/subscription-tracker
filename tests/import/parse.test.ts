@@ -587,3 +587,122 @@ describe('D3S-488 malformed input performance', () => {
     expect(elapsed).toBeLessThan(1000);
   });
 });
+
+describe('D3S-488 review fixes', () => {
+  it('keeps offsets when style content contains an expanding uppercase letter', async () => {
+    const parsed = await parseEmail(
+      rawHtmlEmail(
+        '<html><body><style>/* İ */</style>17.99 EUR</body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+
+    expect(parsed.text).toBe('17.99 EUR');
+  });
+
+  it('treats a less-than sign that does not start markup as text', async () => {
+    const parsed = await parseEmail(
+      rawHtmlEmail(
+        '<html><body><div>Plan costs < 12.49 EUR</div></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+
+    expect(parsed.text).toBe('Plan costs < 12.49 EUR');
+  });
+
+  it('skips nested templates in the head and keeps the head state', async () => {
+    const single = await parseEmail(
+      rawHtmlEmail(
+        '<html><head><template><div>Total 0.00</div></template></head><body><p>Total 17.99</p></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+    const nested = await parseEmail(
+      rawHtmlEmail(
+        '<html><head><template><template><p>Inner 0.00</p></template><p>Outer 0.50</p></template></head><body><p>Total 17.99</p></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+
+    expect(single.text).toBe('Total 17.99');
+    expect(nested.text).toBe('Total 17.99');
+  });
+
+  it('keeps the base behaviour for an unclosed template in the head', async () => {
+    const parsed = await parseEmail(
+      rawHtmlEmail(
+        '<html><head><template><div>Total 17.99</div></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+
+    expect(parsed.text).toBe('Total 17.99');
+  });
+
+  it('starts and ends lines for display:block with !important', async () => {
+    const parsed = await parseEmail(
+      rawHtmlEmail(
+        '<html><body><span style="display:block !important">Monthly plan</span><span style="display:block!important">Total due €12.49</span></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+
+    expect(parsed.text).toBe('Monthly plan\nTotal due €12.49');
+  });
+
+  it('tracks attribute quotes when finding the end of a tag', async () => {
+    const quoted = await parseEmail(
+      rawHtmlEmail(
+        '<html><body><span title="Qty > 1" style="display:block">Total 17.99</span></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+    const unquoted = await parseEmail(
+      rawHtmlEmail(
+        '<html><body><span title=a"b style="display:block">Total 17.99</span></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+    const inName = await parseEmail(
+      rawHtmlEmail(
+        '<html><body><span ti"tle=Qty style="display:block">Total 17.99</span></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+    const unterminated = await parseEmail(
+      rawHtmlEmail(
+        '<html><body><div title="unterminated>Total 17.99</div></body></html>',
+      ),
+      OWN_DOMAINS,
+    );
+
+    expect(quoted.text).toBe('Total 17.99');
+    expect(unquoted.text).toBe('Total 17.99');
+    expect(inName.text).toBe('Total 17.99');
+    expect(unterminated.text).toBe('Total 17.99');
+  });
+
+  it('parses many tags with an unterminated quoted attribute quickly', async () => {
+    const html = '<span title=">'.repeat(20_000);
+    const start = performance.now();
+    const parsed = await parseEmail(rawHtmlEmail(html), OWN_DOMAINS);
+    const elapsed = performance.now() - start;
+
+    expect(parsed.text).toBe('');
+    expect(elapsed).toBeLessThan(1000);
+  });
+
+  it('parses many unclosed template openings in the head quickly', async () => {
+    const html =
+      '<html><head>' +
+      '<template>'.repeat(20_000) +
+      '<body><p>Total 17.99</p></body></html>';
+    const start = performance.now();
+    const parsed = await parseEmail(rawHtmlEmail(html), OWN_DOMAINS);
+    const elapsed = performance.now() - start;
+
+    expect(parsed.text).toBe('Total 17.99');
+    expect(elapsed).toBeLessThan(1000);
+  });
+});

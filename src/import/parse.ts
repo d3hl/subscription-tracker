@@ -172,7 +172,7 @@ function styleHasDisplayBlock(style: string): boolean {
       const property = style.slice(i, colon).trim().toLowerCase();
       if (property === 'display') {
         const value = style.slice(colon + 1, end).trim().toLowerCase();
-        if (value === 'block') {
+        if (value === 'block' || /^block\s*!\s*important$/.test(value)) {
           return true;
         }
       }
@@ -246,28 +246,154 @@ function hasBlockDisplayStyle(raw: string, start: number): boolean {
   return false;
 }
 
-function findClosingTag(lower: string, name: string, from: number): number {
-  const needle = `</${name}`;
-  let pos = lower.indexOf(needle, from);
-  while (pos !== -1) {
-    let end = pos + needle.length;
-    while (end < lower.length && WHITESPACE_CHAR.test(lower[end]!)) {
-      end++;
+function asciiLowerCode(code: number): number {
+  return code >= 65 && code <= 90 ? code + 32 : code;
+}
+
+function tagNameMatchesAt(html: string, pos: number, name: string): boolean {
+  if (pos + name.length > html.length) {
+    return false;
+  }
+  for (let k = 0; k < name.length; k++) {
+    if (asciiLowerCode(html.charCodeAt(pos + k)) !== name.charCodeAt(k)) {
+      return false;
     }
-    if (end < lower.length && lower[end] === '>') {
-      return end + 1;
+  }
+  return true;
+}
+
+function findClosingTag(html: string, name: string, from: number): number {
+  let pos = from;
+  while (pos < html.length) {
+    const lt = html.indexOf('</', pos);
+    if (lt === -1) {
+      return -1;
     }
-    pos = lower.indexOf(needle, pos + 1);
+    if (tagNameMatchesAt(html, lt + 2, name)) {
+      let end = lt + 2 + name.length;
+      while (end < html.length && WHITESPACE_CHAR.test(html[end]!)) {
+        end++;
+      }
+      if (end < html.length && html[end] === '>') {
+        return end + 1;
+      }
+    }
+    pos = lt + 2;
+  }
+  return -1;
+}
+
+function isMarkupStart(html: string, index: number): boolean {
+  if (index >= html.length) {
+    return false;
+  }
+  const code = html.charCodeAt(index);
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 33 ||
+    code === 47 ||
+    code === 63
+  );
+}
+
+interface QuoteBounds {
+  double: number;
+  single: number;
+}
+
+function findTagEnd(html: string, from: number, quotes: QuoteBounds): number {
+  let quote: string | null = null;
+  let afterEquals = false;
+  for (let i = from; i < html.length; i++) {
+    const ch = html[i]!;
+    if (quote !== null) {
+      if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (afterEquals) {
+      if (ch === '"' || ch === "'") {
+        if (i === (ch === '"' ? quotes.double : quotes.single)) {
+          return -1;
+        }
+        quote = ch;
+        afterEquals = false;
+        continue;
+      }
+      if (!WHITESPACE_CHAR.test(ch)) {
+        afterEquals = false;
+      }
+    }
+    if (ch === '=') {
+      afterEquals = true;
+      continue;
+    }
+    if (ch === '>') {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function findTemplateClose(
+  html: string,
+  from: number,
+  quotes: QuoteBounds,
+): number {
+  let depth = 1;
+  let i = from;
+  while (i < html.length) {
+    const lt = html.indexOf('<', i);
+    if (lt === -1) {
+      return -1;
+    }
+    if (html.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      if (end === -1) {
+        return -1;
+      }
+      i = end + 3;
+      continue;
+    }
+    if (!isMarkupStart(html, lt + 1)) {
+      i = lt + 1;
+      continue;
+    }
+    let gt = findTagEnd(html, lt + 1, quotes);
+    if (gt === -1) {
+      gt = html.indexOf('>', lt + 1);
+      if (gt === -1) {
+        return -1;
+      }
+    }
+    const tag = readTag(html.slice(lt + 1, gt));
+    if (tag.name === 'template') {
+      if (tag.closing) {
+        depth--;
+        if (depth === 0) {
+          return gt + 1;
+        }
+      } else {
+        depth++;
+      }
+    }
+    i = gt + 1;
   }
   return -1;
 }
 
 function htmlToText(html: string): string {
-  const lower = html.toLowerCase();
   const pieces: string[] = [];
   const inlineStacks = new Map<string, boolean[]>();
+  const quotes: QuoteBounds = {
+    double: html.lastIndexOf('"'),
+    single: html.lastIndexOf("'"),
+  };
   let i = 0;
   let inHead = false;
+  let templatesEnabled = true;
 
   while (i < html.length) {
     const lt = html.indexOf('<', i);
@@ -304,7 +430,17 @@ function htmlToText(html: string): string {
       continue;
     }
 
-    const gt = html.indexOf('>', i + 1);
+    if (!isMarkupStart(html, i + 1)) {
+      inHead = false;
+      pieces.push('<');
+      i++;
+      continue;
+    }
+
+    let gt = findTagEnd(html, i + 1, quotes);
+    if (gt === -1) {
+      gt = html.indexOf('>', i + 1);
+    }
     if (gt === -1) {
       const rest = html.slice(i);
       if (!inHead) {
@@ -333,8 +469,21 @@ function htmlToText(html: string): string {
         continue;
       }
       if (!tag.closing && HEAD_TAG_NAMES.has(tag.name)) {
-        if (tag.name === 'style' || tag.name === 'script' || tag.name === 'title') {
-          const closeEnd = findClosingTag(lower, tag.name, i);
+        if (tag.name === 'template') {
+          if (templatesEnabled) {
+            const closeEnd = findTemplateClose(html, i, quotes);
+            if (closeEnd === -1) {
+              templatesEnabled = false;
+            } else {
+              i = closeEnd;
+            }
+          }
+        } else if (
+          tag.name === 'style' ||
+          tag.name === 'script' ||
+          tag.name === 'title'
+        ) {
+          const closeEnd = findClosingTag(html, tag.name, i);
           if (closeEnd === -1) {
             i = html.length;
             break;
@@ -357,7 +506,7 @@ function htmlToText(html: string): string {
 
     if (!tag.closing && (tag.name === 'style' || tag.name === 'script')) {
       pieces.push(' ');
-      const closeEnd = findClosingTag(lower, tag.name, i);
+      const closeEnd = findClosingTag(html, tag.name, i);
       if (closeEnd === -1) {
         break;
       }
